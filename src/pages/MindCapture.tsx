@@ -1,0 +1,160 @@
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Brain, Send, Sparkles, Tag, ArrowRight, Lightbulb } from 'lucide-react';
+import { mockMindEntries, categorizeThought, type MindEntry } from '@/lib/mockData';
+
+const categoryConfig: Record<string, { color: string; bg: string; border: string }> = {
+  idea: { color: 'text-neon-cyan', bg: 'bg-neon-cyan/10', border: 'border-neon-cyan/20' },
+  thought: { color: 'text-muted-foreground', bg: 'bg-muted/30', border: 'border-muted/30' },
+  observation: { color: 'text-neon-amber', bg: 'bg-neon-amber/10', border: 'border-neon-amber/20' },
+  insight: { color: 'text-neon-purple', bg: 'bg-neon-purple/10', border: 'border-neon-purple/20' },
+  problem: { color: 'text-neon-red', bg: 'bg-neon-red/10', border: 'border-neon-red/20' },
+};
+
+const MindCapture = () => {
+  const [entries, setEntries] = useState<MindEntry[]>(mockMindEntries);
+  const [input, setInput] = useState('');
+  const [filter, setFilter] = useState<string | null>(null);
+
+  const handleCapture = () => {
+    if (!input.trim()) return;
+    const newEntry: MindEntry = {
+      id: `m${Date.now()}`,
+      content: input,
+      category: categorizeThought(input),
+      createdAt: new Date(),
+      tags: [],
+    };
+    setEntries([newEntry, ...entries]);
+    setInput('');
+  };
+
+  const filtered = filter ? entries.filter((e) => e.category === filter) : entries;
+  const categories = ['idea', 'thought', 'observation', 'insight', 'problem'];
+
+  return (
+    <div className="max-w-4xl mx-auto">
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mb-8">
+        <h1 className="text-3xl font-bold text-foreground">
+          Mind <span className="neon-text">Capture</span>
+        </h1>
+        <p className="text-muted-foreground mt-1">Capture your thoughts. The system will organize them.</p>
+      </motion.div>
+
+      {/* Input */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1 }}
+        className="glass-panel-strong p-6 mb-8 neon-glow"
+      >
+        <div className="flex items-center gap-2 mb-3">
+          <Brain className="w-4 h-4 text-primary" />
+          <span className="text-sm font-medium text-foreground">What's on your mind?</span>
+        </div>
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Ideas, problems, observations, random thoughts..."
+          className="w-full bg-muted/20 border border-glass-border rounded-lg p-4 text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:border-primary/50 transition-colors text-sm"
+          rows={3}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCapture(); }
+          }}
+        />
+        <div className="flex items-center justify-between mt-3">
+          <div className="flex items-center gap-2">
+            {input && (
+              <motion.span
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className={`text-xs px-2 py-1 rounded-full ${categoryConfig[categorizeThought(input)].bg} ${categoryConfig[categorizeThought(input)].color} border ${categoryConfig[categorizeThought(input)].border}`}
+              >
+                <Sparkles className="w-3 h-3 inline mr-1" />
+                {categorizeThought(input)}
+              </motion.span>
+            )}
+          </div>
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={handleCapture}
+            className="flex items-center gap-2 px-5 py-2.5 bg-primary/15 border border-primary/30 rounded-lg text-primary text-sm font-medium hover:bg-primary/25 transition-colors"
+          >
+            <Send className="w-4 h-4" />
+            Capture Thought
+          </motion.button>
+        </div>
+      </motion.div>
+
+      {/* Filters */}
+      <div className="flex gap-2 mb-6 flex-wrap">
+        <motion.button
+          whileTap={{ scale: 0.95 }}
+          onClick={() => setFilter(null)}
+          className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${
+            !filter ? 'bg-primary/15 text-primary border-primary/30' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'
+          }`}
+        >
+          All ({entries.length})
+        </motion.button>
+        {categories.map((cat) => (
+          <motion.button
+            key={cat}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setFilter(filter === cat ? null : cat)}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${
+              filter === cat
+                ? `${categoryConfig[cat].bg} ${categoryConfig[cat].color} ${categoryConfig[cat].border}`
+                : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'
+            }`}
+          >
+            {cat} ({entries.filter((e) => e.category === cat).length})
+          </motion.button>
+        ))}
+      </div>
+
+      {/* Entries */}
+      <div className="space-y-3">
+        <AnimatePresence>
+          {filtered.map((entry, i) => (
+            <motion.div
+              key={entry.id}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, x: -20 }}
+              transition={{ delay: i * 0.03 }}
+              className="glass-panel p-4 hover-lift group"
+            >
+              <div className="flex items-start gap-3">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${categoryConfig[entry.category].bg} border ${categoryConfig[entry.category].border}`}>
+                  <Lightbulb className={`w-4 h-4 ${categoryConfig[entry.category].color}`} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-foreground">{entry.content}</p>
+                  <div className="flex items-center gap-3 mt-2">
+                    <span className={`text-xs ${categoryConfig[entry.category].color}`}>{entry.category}</span>
+                    <span className="text-xs text-muted-foreground">{entry.createdAt.toLocaleDateString()}</span>
+                    {entry.tags.map((tag) => (
+                      <span key={tag} className="text-xs text-muted-foreground flex items-center gap-0.5">
+                        <Tag className="w-2.5 h-2.5" /> {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <motion.button
+                  whileHover={{ scale: 1.1 }}
+                  className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-primary"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                </motion.button>
+              </div>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+};
+
+export default MindCapture;
