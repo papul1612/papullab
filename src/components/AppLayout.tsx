@@ -4,20 +4,28 @@ import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import ParticleBackground from './ParticleBackground';
 import MindCaptureButton from './MindCaptureButton';
+import ModeControls from './ModeControls';
+import { useAppMode } from '@/hooks/useAppMode';
+
+const thinkingRoutes = ['/canvas', '/capture'];
 
 const AppLayout = ({ children }: { children: ReactNode }) => {
   const location = useLocation();
+  const { mode } = useAppMode();
+
+  const isThinkingVisible = mode !== 'thinking' || thinkingRoutes.includes(location.pathname);
 
   return (
     <div className="min-h-screen bg-background relative overflow-hidden">
       <ParticleBackground />
-      <Sidebar />
-      <main className="ml-20 min-h-screen relative z-10">
+      {mode !== 'thinking' && <Sidebar />}
+      <ModeControls />
+      <main className={`${mode !== 'thinking' ? 'ml-20' : ''} min-h-screen relative z-10`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={location.pathname}
             initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
+            animate={{ opacity: isThinkingVisible ? 1 : 0.1, y: 0, filter: isThinkingVisible ? 'blur(0px)' : 'blur(8px)' }}
             exit={{ opacity: 0, y: -20 }}
             transition={{ duration: 0.3, ease: 'easeInOut' }}
             className="p-8"
