@@ -35,8 +35,11 @@ export interface CanvasNode {
   x: number;
   y: number;
   content: string;
-  type: 'idea' | 'problem' | 'insight' | 'thought';
+  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky';
   connections: string[];
+  color?: string;
+  width?: number;
+  height?: number;
 }
 
 export const mockMindEntries: MindEntry[] = [
