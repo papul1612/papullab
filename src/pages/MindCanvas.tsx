@@ -1,8 +1,27 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
+
+const STORAGE_KEY = 'mindcanvas:v1';
+
+interface CanvasState {
+  nodes: CanvasNode[];
+  zoom: number;
+  pan: { x: number; y: number };
+}
+
+function loadState(): CanvasState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed.nodes?.length) return parsed;
+    }
+  } catch {}
+  return { nodes: mockCanvasNodes, zoom: 0.7, pan: { x: 0, y: 0 } };
+}
 
 const nodeColors: Record<string, { bg: string; border: string; text: string; glow: string }> = {
   idea: { bg: 'rgba(0,200,200,0.08)', border: 'rgba(0,200,200,0.3)', text: 'hsl(185,80%,55%)', glow: 'hsla(185,80%,55%,0.3)' },
@@ -17,9 +36,8 @@ const stickyBgs = [
   'hsla(320,70%,55%,0.15)', 'hsla(30,90%,55%,0.15)',
 ];
 
-type Tool = 'select' | 'add' | 'sticky' | 'connect';
+type Tool = 'select' | 'add' | 'sticky' | 'connect' | 'unlink';
 
-// Get edge point of a rectangle closest to a target point
 function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
   const w = node.type === 'sticky' ? (node.width || 180) : 140;
   const h = node.type === 'sticky' ? (node.height || 140) : 50;
@@ -30,8 +48,8 @@ function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
   if (dx === 0 && dy === 0) return { x: cx + w / 2, y: cy };
   const absDx = Math.abs(dx);
   const absDy = Math.abs(dy);
-  const scaleX = (w / 2 + 12) / (absDx || 1);
-  const scaleY = (h / 2 + 12) / (absDy || 1);
+  const scaleX = (w / 2 + 14) / (absDx || 1);
+  const scaleY = (h / 2 + 14) / (absDy || 1);
   const scale = Math.min(scaleX, scaleY);
   return { x: cx + dx * scale, y: cy + dy * scale };
 }
@@ -43,9 +61,10 @@ function getCenter(n: CanvasNode) {
 }
 
 const MindCanvas = () => {
-  const [nodes, setNodes] = useState<CanvasNode[]>(mockCanvasNodes);
-  const [zoom, setZoom] = useState(0.7);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const saved = useRef(loadState());
+  const [nodes, setNodes] = useState<CanvasNode[]>(saved.current.nodes);
+  const [zoom, setZoom] = useState(saved.current.zoom);
+  const [pan, setPan] = useState(saved.current.pan);
   const [isPanning, setIsPanning] = useState(false);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [editingNode, setEditingNode] = useState<CanvasNode | null>(null);
@@ -62,7 +81,11 @@ const MindCanvas = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef({ x: 0, y: 0 });
   const nodeStart = useRef({ x: 0, y: 0 });
-  const didDrag = useRef(false);
+
+  // Persist to localStorage
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ nodes, zoom, pan }));
+  }, [nodes, zoom, pan]);
 
   const screenToCanvas = useCallback((cx: number, cy: number) => {
     const r = containerRef.current?.getBoundingClientRect();
@@ -70,37 +93,69 @@ const MindCanvas = () => {
     return { x: (cx - r.left - pan.x) / zoom, y: (cy - r.top - pan.y) / zoom };
   }, [pan, zoom]);
 
-  const getXY = (e: React.MouseEvent | React.TouchEvent) => {
-    if ('touches' in e) {
-      const t = e.touches[0] || (e as any).changedTouches?.[0];
-      return { x: t?.clientX ?? 0, y: t?.clientY ?? 0 };
-    }
-    return { x: (e as React.MouseEvent).clientX, y: (e as React.MouseEvent).clientY };
-  };
+  const getXY = (e: React.PointerEvent) => ({ x: e.clientX, y: e.clientY });
 
-  // Canvas background click - for placing nodes or panning
-  const handleCanvasDown = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+  // Canvas background pointer down
+  const handleCanvasPointerDown = useCallback((e: React.PointerEvent) => {
+    // Only handle primary button
+    if (e.button !== 0) return;
     const { x, y } = getXY(e);
     const target = e.target as HTMLElement;
-    // If clicking on a node, don't handle here
-    if (target.closest('.canvas-node')) return;
 
+    // Check if we clicked on a node element
+    const nodeEl = target.closest('[data-node-id]');
+    if (nodeEl) {
+      const nodeId = nodeEl.getAttribute('data-node-id')!;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (activeTool === 'connect') {
+        if (!connectingFrom) {
+          setConnectingFrom(nodeId);
+        } else if (connectingFrom !== nodeId) {
+          setNodes(prev => prev.map(n => n.id === connectingFrom ? { ...n, connections: [...new Set([...n.connections, nodeId])] } : n));
+          setConnectingFrom(null);
+        }
+        return;
+      }
+
+      if (activeTool === 'unlink') {
+        // Remove all connections from/to this node
+        setNodes(prev => prev.map(n => {
+          if (n.id === nodeId) return { ...n, connections: [] };
+          return { ...n, connections: n.connections.filter(c => c !== nodeId) };
+        }));
+        return;
+      }
+
+      // Select/drag
+      setDraggingNode(nodeId);
+      setSelectedNode(nodeId);
+      dragStart.current = { x, y };
+      const node = nodes.find(n => n.id === nodeId);
+      if (node) nodeStart.current = { x: node.x, y: node.y };
+      return;
+    }
+
+    // Clicked on canvas background
     if (activeTool === 'add') {
+      e.preventDefault();
       const pos = screenToCanvas(x, y);
-      const n: CanvasNode = { id: `n${Date.now()}`, x: pos.x - 70, y: pos.y - 20, content: '', type: 'idea', connections: [] };
+      const n: CanvasNode = { id: `n${Date.now()}`, x: pos.x - 70, y: pos.y - 25, content: 'New Node', type: 'idea', connections: [] };
       setNodes(prev => [...prev, n]);
-      setInlineEditId(n.id);
-      setInlineEditText('');
       setSelectedNode(n.id);
+      setInlineEditId(n.id);
+      setInlineEditText('New Node');
       return;
     }
     if (activeTool === 'sticky') {
+      e.preventDefault();
       const pos = screenToCanvas(x, y);
-      const n: CanvasNode = { id: `n${Date.now()}`, x: pos.x - 90, y: pos.y - 70, content: '', type: 'sticky', connections: [], color: stickyBgs[Math.floor(Math.random() * stickyBgs.length)], width: 180, height: 140 };
+      const n: CanvasNode = { id: `n${Date.now()}`, x: pos.x - 90, y: pos.y - 70, content: 'New Sticky', type: 'sticky', connections: [], color: stickyBgs[Math.floor(Math.random() * stickyBgs.length)], width: 180, height: 140 };
       setNodes(prev => [...prev, n]);
-      setInlineEditId(n.id);
-      setInlineEditText('');
       setSelectedNode(n.id);
+      setInlineEditId(n.id);
+      setInlineEditText('New Sticky');
       return;
     }
     if (activeTool === 'connect') {
@@ -108,29 +163,26 @@ const MindCanvas = () => {
       return;
     }
 
-    // Select tool: start panning
+    // Select tool: pan
     setIsPanning(true);
     setSelectedNode(null);
     lastPos.current = { x, y };
-    didDrag.current = false;
-  }, [activeTool, screenToCanvas]);
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  }, [activeTool, screenToCanvas, connectingFrom, nodes]);
 
-  const handlePointerMove = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+  const handlePointerMove = useCallback((e: React.PointerEvent) => {
     const { x, y } = getXY(e);
     setMousePos({ x, y });
 
     if (draggingNode) {
       const dx = (x - dragStart.current.x) / zoom;
       const dy = (y - dragStart.current.y) / zoom;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didDrag.current = true;
       setNodes(prev => prev.map(n => n.id === draggingNode ? { ...n, x: nodeStart.current.x + dx, y: nodeStart.current.y + dy } : n));
       return;
     }
     if (!isPanning) return;
     const dx = x - lastPos.current.x;
     const dy = y - lastPos.current.y;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didDrag.current = true;
-    // No bounds - truly infinite panning
     setPan(prev => ({ x: prev.x + dx, y: prev.y + dy }));
     lastPos.current = { x, y };
   }, [isPanning, draggingNode, zoom]);
@@ -140,31 +192,9 @@ const MindCanvas = () => {
     setDraggingNode(null);
   }, []);
 
-  const handleNodeDown = useCallback((e: React.MouseEvent | React.TouchEvent, nodeId: string) => {
-    e.stopPropagation();
-    if ('preventDefault' in e) e.preventDefault();
-    const { x, y } = getXY(e);
-
-    if (activeTool === 'connect') {
-      if (!connectingFrom) {
-        setConnectingFrom(nodeId);
-      } else if (connectingFrom !== nodeId) {
-        setNodes(prev => prev.map(n => n.id === connectingFrom ? { ...n, connections: [...new Set([...n.connections, nodeId])] } : n));
-        setConnectingFrom(null);
-      }
-      return;
-    }
-
-    didDrag.current = false;
-    setDraggingNode(nodeId);
-    setSelectedNode(nodeId);
-    dragStart.current = { x, y };
-    const node = nodes.find(n => n.id === nodeId);
-    if (node) nodeStart.current = { x: node.x, y: node.y };
-  }, [activeTool, connectingFrom, nodes]);
-
   const handleNodeDoubleClick = useCallback((e: React.MouseEvent, nodeId: string) => {
     e.stopPropagation();
+    e.preventDefault();
     const node = nodes.find(n => n.id === nodeId);
     if (node) {
       setInlineEditId(nodeId);
@@ -193,6 +223,10 @@ const MindCanvas = () => {
     setInlineEditId(null);
   };
 
+  const handleUnlinkEdge = (fromId: string, toId: string) => {
+    setNodes(prev => prev.map(n => n.id === fromId ? { ...n, connections: n.connections.filter(c => c !== toId) } : n));
+  };
+
   const curvePath = (a: { x: number; y: number }, b: { x: number; y: number }) => {
     const dx = b.x - a.x, dy = b.y - a.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -213,6 +247,7 @@ const MindCanvas = () => {
     { tool: 'add', icon: Type, label: 'Node' },
     { tool: 'sticky', icon: StickyNote, label: 'Sticky' },
     { tool: 'connect', icon: Link, label: 'Arrow' },
+    { tool: 'unlink', icon: Unlink, label: 'Unlink' },
   ];
 
   return (
@@ -221,7 +256,7 @@ const MindCanvas = () => {
       <div className="mb-2 flex items-center justify-between px-1 flex-shrink-0">
         <div>
           <h1 className="text-xl sm:text-3xl font-bold text-foreground">Mind <span className="neon-text">Canvas</span></h1>
-          <p className="text-muted-foreground text-[10px] sm:text-sm">Tap canvas to create • drag to move • double-tap to edit</p>
+          <p className="text-muted-foreground text-[10px] sm:text-sm">Click to create • drag to move • double-click to edit</p>
         </div>
         <div className="flex items-center gap-1">
           <button onClick={() => setZoom(z => Math.max(0.15, z - 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomOut className="w-3.5 h-3.5" /></button>
@@ -246,27 +281,26 @@ const MindCanvas = () => {
           </button>
         ))}
         {connectingFrom && (
-          <span className="text-[10px] text-primary animate-pulse ml-1">Tap target node...</span>
+          <span className="text-[10px] text-primary animate-pulse ml-1">Click target node...</span>
         )}
       </div>
 
-      {/* Canvas area - fills remaining space */}
+      {/* Canvas */}
       <div
         ref={containerRef}
-        className="glass-panel relative overflow-hidden touch-none flex-1"
+        className="glass-panel relative overflow-hidden flex-1"
         style={{
           minHeight: 400,
+          touchAction: 'none',
           cursor: activeTool === 'add' || activeTool === 'sticky' ? 'crosshair'
             : activeTool === 'connect' ? (connectingFrom ? 'cell' : 'crosshair')
+            : activeTool === 'unlink' ? 'pointer'
             : isPanning ? 'grabbing' : draggingNode ? 'move' : 'grab',
         }}
-        onMouseDown={handleCanvasDown}
-        onMouseMove={handlePointerMove}
-        onMouseUp={handlePointerUp}
-        onMouseLeave={handlePointerUp}
-        onTouchStart={handleCanvasDown}
-        onTouchMove={handlePointerMove}
-        onTouchEnd={handlePointerUp}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={handlePointerUp}
         onWheel={(e) => {
           e.preventDefault();
           const rect = containerRef.current?.getBoundingClientRect();
@@ -274,12 +308,8 @@ const MindCanvas = () => {
           const mx = e.clientX - rect.left;
           const my = e.clientY - rect.top;
           const newZoom = Math.max(0.15, Math.min(3, zoom + (e.deltaY > 0 ? -0.08 : 0.08)));
-          // Zoom toward cursor
           const scale = newZoom / zoom;
-          setPan(p => ({
-            x: mx - scale * (mx - p.x),
-            y: my - scale * (my - p.y),
-          }));
+          setPan(p => ({ x: mx - scale * (mx - p.x), y: my - scale * (my - p.y) }));
           setZoom(newZoom);
         }}
       >
@@ -291,8 +321,8 @@ const MindCanvas = () => {
           opacity: 0.04,
         }} />
 
-        {/* SVG layer for connections */}
-        <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ overflow: 'visible' }}>
+        {/* SVG connections */}
+        <svg className="absolute inset-0 w-full h-full" style={{ overflow: 'visible', pointerEvents: 'none' }}>
           <defs>
             <filter id="cGlow"><feGaussianBlur stdDeviation="3" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
             <marker id="ah" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
@@ -312,8 +342,22 @@ const MindCanvas = () => {
                 const from = getEdgePoint(node, toCenter);
                 const to = getEdgePoint(t, fromCenter);
                 return (
-                  <path key={`${node.id}-${cid}`} d={curvePath(from, to)}
-                    stroke="hsla(185,80%,55%,0.4)" strokeWidth={2} fill="none" markerEnd="url(#ah)" filter="url(#cGlow)" />
+                  <g key={`${node.id}-${cid}`}>
+                    <path d={curvePath(from, to)}
+                      stroke="hsla(185,80%,55%,0.4)" strokeWidth={2} fill="none" markerEnd="url(#ah)" filter="url(#cGlow)" />
+                    {/* Clickable hit area for unlinking */}
+                    <path d={curvePath(from, to)}
+                      stroke="transparent" strokeWidth={14} fill="none"
+                      style={{ pointerEvents: activeTool === 'unlink' ? 'stroke' : 'none', cursor: 'pointer' }}
+                      onClick={(e) => { e.stopPropagation(); handleUnlinkEdge(node.id, cid); }}
+                    />
+                    {/* Unlink indicator on hover */}
+                    {activeTool === 'unlink' && (
+                      <circle cx={(from.x + to.x) / 2} cy={(from.y + to.y) / 2} r={8}
+                        fill="hsla(0,70%,50%,0.15)" stroke="hsla(0,70%,50%,0.4)" strokeWidth={1}
+                        style={{ pointerEvents: 'none' }} />
+                    )}
+                  </g>
                 );
               })
             )}
@@ -324,7 +368,7 @@ const MindCanvas = () => {
           </g>
         </svg>
 
-        {/* Nodes layer */}
+        {/* Nodes */}
         <div style={{ transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom})`, transformOrigin: '0 0', position: 'absolute', top: 0, left: 0, width: 0, height: 0, overflow: 'visible' }}>
           {nodes.map(node => {
             const c = nodeColors[node.type];
@@ -334,7 +378,8 @@ const MindCanvas = () => {
 
             return (
               <div key={node.id}
-                className={`canvas-node absolute select-none ${sel ? 'z-20' : 'z-10'}`}
+                data-node-id={node.id}
+                className={`absolute select-none ${sel ? 'z-20' : 'z-10'}`}
                 style={{
                   left: node.x, top: node.y,
                   width: sticky ? (node.width || 180) : 'auto',
@@ -342,8 +387,6 @@ const MindCanvas = () => {
                   maxWidth: sticky ? undefined : 240,
                   transition: draggingNode === node.id ? 'none' : 'box-shadow 0.2s',
                 }}
-                onMouseDown={(e) => handleNodeDown(e, node.id)}
-                onTouchStart={(e) => handleNodeDown(e, node.id)}
                 onDoubleClick={(e) => handleNodeDoubleClick(e, node.id)}
               >
                 {sticky ? (
@@ -371,7 +414,7 @@ const MindCanvas = () => {
                           style={{ color: 'hsl(40,10%,15%)' }} placeholder="Write something..." />
                       ) : (
                         <p className="text-xs leading-relaxed flex-1 overflow-hidden" style={{ color: 'hsl(40,10%,15%)' }}>
-                          {node.content || 'Double-tap to edit'}
+                          {node.content || 'Double-click to edit'}
                         </p>
                       )}
                     </div>
@@ -392,7 +435,7 @@ const MindCanvas = () => {
                     ) : (
                       <>
                         <p className="text-xs font-medium whitespace-nowrap" style={{ color: c.text }}>
-                          {node.content || 'Double-tap to edit'}
+                          {node.content || 'Double-click to edit'}
                         </p>
                         <p className="text-[10px] mt-1 opacity-60" style={{ color: c.text }}>{node.type}</p>
                       </>
@@ -400,13 +443,13 @@ const MindCanvas = () => {
                   </div>
                 )}
 
-                {/* Action buttons on selection */}
+                {/* Action buttons */}
                 {sel && !editing && (
                   <motion.div initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }}
                     className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 z-30">
-                    <button onClick={(e) => { e.stopPropagation(); setEditingNode(node); setEditContent(node.content); setEditType(node.type); }}
+                    <button onPointerDown={(e) => { e.stopPropagation(); setEditingNode(node); setEditContent(node.content); setEditType(node.type); }}
                       className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Edit3 className="w-3 h-3" /></button>
-                    <button onClick={(e) => { e.stopPropagation(); setDeleteTarget(node.id); }}
+                    <button onPointerDown={(e) => { e.stopPropagation(); setDeleteTarget(node.id); }}
                       className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-destructive"><Trash2 className="w-3 h-3" /></button>
                   </motion.div>
                 )}
@@ -416,7 +459,7 @@ const MindCanvas = () => {
         </div>
 
         {/* Minimap */}
-        <div className="absolute bottom-2 right-2 w-28 h-20 glass-panel overflow-hidden opacity-50 hover:opacity-100 transition-opacity hidden sm:block">
+        <div className="absolute bottom-2 right-2 w-28 h-20 glass-panel overflow-hidden opacity-50 hover:opacity-100 transition-opacity hidden sm:block pointer-events-none">
           <svg viewBox="-100 -100 1200 800" className="w-full h-full">
             {nodes.map(node => (
               <rect key={node.id} x={node.x} y={node.y}
@@ -436,6 +479,7 @@ const MindCanvas = () => {
           {activeTool === 'add' && '✦ Click anywhere to place a node'}
           {activeTool === 'sticky' && '✦ Click anywhere to place a sticky note'}
           {activeTool === 'connect' && (connectingFrom ? '✦ Now click the target node' : '✦ Click source node first')}
+          {activeTool === 'unlink' && '✦ Click on an arrow to remove it'}
         </div>
       </div>
 
