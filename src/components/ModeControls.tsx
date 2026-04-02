@@ -2,12 +2,15 @@ import { useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Eye, Brain, Volume2, VolumeX, X } from 'lucide-react';
 import { useAppMode } from '@/hooks/useAppMode';
+import { useLocation } from 'react-router-dom';
 
 const AMBIENT_URL = 'https://cdn.pixabay.com/audio/2024/11/28/audio_3710a38842.mp3';
 
 const ModeControls = () => {
   const { mode, setMode, ambientSound, setAmbientSound } = useAppMode();
+  const location = useLocation();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const isCanvasRoute = location.pathname === '/canvas';
 
   useEffect(() => {
     if (ambientSound) {
@@ -36,14 +39,14 @@ const ModeControls = () => {
   }, []);
 
   return (
-    <div className="fixed top-4 right-6 z-50 flex items-center gap-1.5">
+    <div className={`fixed z-50 flex items-center gap-1.5 ${isCanvasRoute ? 'top-4 right-44 xl:right-48 2xl:right-52' : 'top-4 right-6'}`}>
       <AnimatePresence>
         {mode !== 'normal' && (
           <motion.div
             initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.8 }}
-            className="glass-panel-strong px-2.5 py-1 flex items-center gap-1.5 neon-glow mr-1"
+            className={`glass-panel-strong flex items-center gap-1.5 neon-glow ${isCanvasRoute ? 'mr-2 px-2 py-1' : 'mr-1 px-2.5 py-1'}`}
           >
             <span className="text-[10px] text-primary font-medium uppercase tracking-wider">
               {mode === 'focus' ? '◎ Focus' : '◉ Thinking'}
