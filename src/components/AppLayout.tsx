@@ -14,6 +14,7 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
   const { mode } = useAppMode();
 
   const isThinkingVisible = mode !== 'thinking' || thinkingRoutes.includes(location.pathname);
+  const isCanvasRoute = location.pathname === '/canvas';
 
   return (
     <div className="min-h-screen bg-background relative overflow-hidden">
@@ -28,7 +29,7 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
             animate={{ opacity: isThinkingVisible ? 1 : 0.1, y: 0, filter: isThinkingVisible ? 'blur(0px)' : 'blur(8px)' }}
             exit={{ opacity: 0, y: -20 }}
             transition={{ duration: 0.3, ease: 'easeInOut' }}
-            className="p-8"
+            className={isCanvasRoute ? 'p-3 sm:p-4 h-screen' : 'p-8'}
           >
             {children}
           </motion.div>
