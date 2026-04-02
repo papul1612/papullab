@@ -471,7 +471,6 @@ const MindCanvas = () => {
         }} />
 
         {/* SVG connections */}
-        <svg className="absolute inset-0 w-full h-full" style={{ overflow: 'visible', pointerEvents: 'none' }}>
         <svg className="absolute inset-0 w-full h-full" style={{ overflow: 'visible', pointerEvents: activeTool === 'unlink' ? 'auto' : 'none' }}>
           <defs>
             <filter id="cGlow"><feGaussianBlur stdDeviation="3" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
