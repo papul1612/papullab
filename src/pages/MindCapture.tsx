@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Brain, Send, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2 } from 'lucide-react';
+import { Brain, Send, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2 } from 'lucide-react';
 import { mockMindEntries, categorizeThought, type MindEntry } from '@/lib/mockData';
+import { db } from '@/lib/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
 
@@ -14,28 +15,108 @@ const categoryConfig: Record<string, { color: string; bg: string; border: string
 };
 
 const MindCapture = () => {
-  const [entries, setEntries] = useState<MindEntry[]>(mockMindEntries);
+  const [entries, setEntries] = useState<MindEntry[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [input, setInput] = useState('');
   const [filter, setFilter] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<MindEntry | null>(null);
 
-  const handleCapture = () => {
+  // Load captures from IndexedDB on mount
+  useEffect(() => {
+    const loadCaptures = async () => {
+      try {
+        const stored = await db.getAll('captures');
+        if (stored.length > 0) {
+          setEntries(stored.map(c => ({
+            id: c.id,
+            content: c.content,
+            category: c.type as MindEntry['category'],
+            createdAt: new Date(c.createdAt),
+            tags: c.tags,
+          })));
+        }
+      } catch (err) {
+        console.error('Failed to load captures:', err);
+        setEntries([]);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    loadCaptures();
+  }, []);
+
+  const handleCapture = async () => {
     if (!input.trim()) return;
-    const newEntry: MindEntry = { id: `m${Date.now()}`, content: input, category: categorizeThought(input), createdAt: new Date(), tags: [] };
-    setEntries([newEntry, ...entries]);
-    setInput('');
+    const newEntry: MindEntry = { 
+      id: `m${Date.now()}`, 
+      content: input, 
+      category: categorizeThought(input), 
+      createdAt: new Date(), 
+      tags: [] 
+    };
+    try {
+      await db.put('captures', {
+        id: newEntry.id,
+        content: newEntry.content,
+        type: newEntry.category as 'note' | 'link' | 'image' | 'thought',
+        tags: newEntry.tags,
+        createdAt: newEntry.createdAt.getTime(),
+        updatedAt: newEntry.createdAt.getTime(),
+      });
+      setEntries([newEntry, ...entries]);
+      setInput('');
+    } catch (err) {
+      console.error('Failed to save capture:', err);
+    }
   };
 
-  const handleDelete = (id: string) => { setEntries(entries.filter((e) => e.id !== id)); setDeleteTarget(null); };
-  const handleEdit = (values: Record<string, string>) => {
+  const handleDelete = async (id: string) => {
+    try {
+      await db.delete('captures', id);
+      setEntries(entries.filter((e) => e.id !== id));
+    } catch (err) {
+      console.error('Failed to delete capture:', err);
+    }
+    setDeleteTarget(null);
+  };
+
+  const handleEdit = async (values: Record<string, string>) => {
     if (!editTarget) return;
-    setEntries(entries.map((e) => e.id === editTarget.id ? { ...e, content: values.content, category: values.category as MindEntry['category'] } : e));
+    const updatedEntry: MindEntry = {
+      ...editTarget,
+      content: values.content,
+      category: values.category as MindEntry['category'],
+    };
+    try {
+      await db.put('captures', {
+        id: updatedEntry.id,
+        content: updatedEntry.content,
+        type: updatedEntry.category as 'note' | 'link' | 'image' | 'thought',
+        tags: updatedEntry.tags,
+        createdAt: updatedEntry.createdAt.getTime(),
+        updatedAt: Date.now(),
+      });
+      setEntries(entries.map((e) => e.id === editTarget.id ? updatedEntry : e));
+    } catch (err) {
+      console.error('Failed to update capture:', err);
+    }
     setEditTarget(null);
   };
 
   const filtered = filter ? entries.filter((e) => e.category === filter) : entries;
   const categories = ['idea', 'thought', 'observation', 'insight', 'problem'];
+
+  if (isLoading) {
+    return (
+      <div className="max-w-4xl mx-auto flex items-center justify-center min-h-[400px]">
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          <span>Loading captures...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-4xl mx-auto">

@@ -75,6 +75,7 @@ const EditDialog = ({ open, onOpenChange, title, fields, initialValues, onSave }
         </div>
         <DialogFooter>
           <motion.button
+            type="button"
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             onClick={() => onOpenChange(false)}
@@ -83,6 +84,7 @@ const EditDialog = ({ open, onOpenChange, title, fields, initialValues, onSave }
             Cancel
           </motion.button>
           <motion.button
+            type="button"
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             onClick={handleSave}

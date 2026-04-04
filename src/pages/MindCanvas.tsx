@@ -1,11 +1,10 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, GripVertical, Ban } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { db, generateId, type CanvasBoardDB, type CanvasNodeDB } from '@/lib/db';
 
-const STORAGE_KEY = 'mindcanvas:v2';
-const LEGACY_STORAGE_KEY = 'mindcanvas:v1';
 const DEFAULT_ZOOM = 0.85;
 const DEFAULT_PAN = { x: 0, y: 0 };
 const NODE_WIDTH = 176;
@@ -19,6 +18,8 @@ interface CanvasBoard {
   nodes: CanvasNode[];
   zoom: number;
   pan: { x: number; y: number };
+  createdAt: number;
+  updatedAt: number;
 }
 
 interface CanvasState {
@@ -27,62 +28,115 @@ interface CanvasState {
 }
 
 function createBoard(title: string, options: Partial<CanvasBoard> = {}): CanvasBoard {
+  const now = Date.now();
   return {
-    id: options.id || `board-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: options.id || generateId('board-'),
     title,
     nodes: options.nodes || [],
     zoom: options.zoom ?? DEFAULT_ZOOM,
     pan: options.pan ?? DEFAULT_PAN,
+    createdAt: options.createdAt ?? now,
+    updatedAt: options.updatedAt ?? now,
   };
 }
 
-function loadState(): CanvasState {
+async function loadState(): Promise<CanvasState> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-
-      if (Array.isArray(parsed?.boards) && parsed.boards.length) {
-        const boards = parsed.boards.map((board: Partial<CanvasBoard>, index: number) => createBoard(
-          board.title || `Board ${String(index + 1).padStart(2, '0')}`,
-          {
-            id: board.id,
-            nodes: Array.isArray(board.nodes) ? board.nodes : [],
-            zoom: typeof board.zoom === 'number' ? board.zoom : DEFAULT_ZOOM,
-            pan: board.pan && typeof board.pan.x === 'number' && typeof board.pan.y === 'number'
-              ? board.pan
-              : DEFAULT_PAN,
-          }
-        ));
-
-        const activeBoardId = boards.some(board => board.id === parsed.activeBoardId)
-          ? parsed.activeBoardId
-          : boards[0].id;
-
-        return { boards, activeBoardId };
-      }
-
-      if (Array.isArray(parsed?.nodes)) {
-        const migratedBoard = createBoard('Board 01', {
-          nodes: parsed.nodes,
-          zoom: typeof parsed.zoom === 'number' ? parsed.zoom : DEFAULT_ZOOM,
-          pan: parsed.pan && typeof parsed.pan.x === 'number' && typeof parsed.pan.y === 'number'
-            ? parsed.pan
-            : DEFAULT_PAN,
+    console.log('[MindCanvas] Loading state from IndexedDB...');
+    // Try loading from IndexedDB first
+    const { boards: dbBoards, nodes: dbNodes } = await db.loadCanvasData();
+    console.log('[MindCanvas] Loaded from DB:', { boardCount: dbBoards.length, nodeCount: dbNodes.length });
+    
+    if (dbBoards.length > 0) {
+      // Map DB nodes to boards
+      const boards = dbBoards.map(board => {
+        const boardNodes = dbNodes
+          .filter(n => n.boardId === board.id)
+          .map(n => ({
+            id: n.id,
+            x: n.x,
+            y: n.y,
+            width: n.width,
+            height: n.height,
+            content: n.content,
+            type: n.type as CanvasNode['type'],
+            color: n.color,
+            connections: n.connections,
+            imageData: n.imageData,
+            imageName: n.imageName,
+            imageType: n.imageType,
+          }));
+        
+        return createBoard(board.title, {
+          id: board.id,
+          nodes: boardNodes,
+          zoom: board.zoom,
+          pan: { x: board.panX, y: board.panY },
+          createdAt: board.createdAt,
+          updatedAt: board.updatedAt,
         });
+      });
 
-        return { boards: [migratedBoard], activeBoardId: migratedBoard.id };
-      }
+      console.log('[MindCanvas] Loaded boards:', boards.length);
+      return { boards, activeBoardId: boards[0].id };
     }
-  } catch {}
+    console.log('[MindCanvas] No existing boards, creating default...');
+  } catch (e) {
+    console.error('[MindCanvas] Failed to load from IndexedDB:', e);
+  }
 
+  // Default: create initial board with mock data
   const initialBoard = createBoard('Board 01', {
     nodes: mockCanvasNodes,
     zoom: 0.7,
     pan: { x: 0, y: 0 },
   });
 
+  // Save default to IndexedDB
+  await saveToDb([initialBoard], initialBoard.id, initialBoard.nodes);
+
   return { boards: [initialBoard], activeBoardId: initialBoard.id };
+}
+
+// Save boards and nodes to IndexedDB
+async function saveToDb(boards: CanvasBoard[], activeBoardId: string, currentNodes: CanvasNode[]) {
+  const now = Date.now();
+  
+  const boardDBs: CanvasBoardDB[] = boards.map(board => ({
+    id: board.id,
+    title: board.title,
+    zoom: board.zoom,
+    panX: board.pan.x,
+    panY: board.pan.y,
+    createdAt: board.createdAt,
+    updatedAt: now,
+  }));
+
+  const nodesDBs: CanvasNodeDB[] = [];
+  for (const board of boards) {
+    const nodes = board.id === activeBoardId ? currentNodes : board.nodes;
+    for (const node of nodes) {
+      nodesDBs.push({
+        id: node.id,
+        boardId: board.id,
+        x: node.x,
+        y: node.y,
+        width: node.width || NODE_WIDTH,
+        height: node.height || NODE_HEIGHT,
+        content: node.content,
+        type: node.type as CanvasNodeDB['type'],
+        color: node.color,
+        connections: node.connections,
+        imageData: node.imageData,
+        imageName: node.imageName,
+        imageType: node.imageType,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+
+  await db.saveCanvasData(boardDBs, nodesDBs);
 }
 
 const nodeColors: Record<string, { bg: string; border: string; text: string; glow: string }> = {
@@ -91,6 +145,7 @@ const nodeColors: Record<string, { bg: string; border: string; text: string; glo
   insight: { bg: 'rgba(140,80,220,0.08)', border: 'rgba(140,80,220,0.3)', text: 'hsl(270,60%,60%)', glow: 'hsla(270,60%,60%,0.3)' },
   thought: { bg: 'rgba(120,130,150,0.08)', border: 'rgba(120,130,150,0.3)', text: 'hsl(215,20%,55%)', glow: 'hsla(215,20%,55%,0.2)' },
   sticky: { bg: 'rgba(250,220,50,0.18)', border: 'rgba(250,220,50,0.5)', text: 'hsl(var(--foreground))', glow: 'hsla(50,90%,60%,0.3)' },
+  image: { bg: 'rgba(80,140,220,0.08)', border: 'rgba(80,140,220,0.3)', text: 'hsl(215,60%,60%)', glow: 'hsla(215,60%,60%,0.3)' },
 };
 
 const stickyBgs = [
@@ -101,11 +156,11 @@ const stickyBgs = [
   'linear-gradient(180deg, hsl(var(--destructive) / 0.22), hsl(var(--destructive) / 0.12))',
 ];
 
-type Tool = 'select' | 'add' | 'sticky' | 'connect' | 'unlink';
+type Tool = 'select' | 'add' | 'sticky' | 'connect' | 'unlink' | 'image';
 
 function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
-  const w = node.type === 'sticky' ? (node.width || STICKY_WIDTH) : (node.width || NODE_WIDTH);
-  const h = node.type === 'sticky' ? (node.height || STICKY_HEIGHT) : (node.height || NODE_HEIGHT);
+  const w = node.type === 'sticky' || node.type === 'image' ? (node.width || (node.type === 'image' ? 300 : STICKY_WIDTH)) : (node.width || NODE_WIDTH);
+  const h = node.type === 'sticky' || node.type === 'image' ? (node.height || (node.type === 'image' ? 300 : STICKY_HEIGHT)) : (node.height || NODE_HEIGHT);
   const cx = node.x + w / 2;
   const cy = node.y + h / 2;
   const dx = target.x - cx;
@@ -120,19 +175,21 @@ function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
 }
 
 function getCenter(n: CanvasNode) {
-  const w = n.type === 'sticky' ? (n.width || STICKY_WIDTH) : (n.width || NODE_WIDTH);
-  const h = n.type === 'sticky' ? (n.height || STICKY_HEIGHT) : (n.height || NODE_HEIGHT);
+  const w = n.type === 'sticky' || n.type === 'image' ? (n.width || (n.type === 'image' ? 300 : STICKY_WIDTH)) : (n.width || NODE_WIDTH);
+  const h = n.type === 'sticky' || n.type === 'image' ? (n.height || (n.type === 'image' ? 300 : STICKY_HEIGHT)) : (n.height || NODE_HEIGHT);
   return { x: n.x + w / 2, y: n.y + h / 2 };
 }
 
-const MindCanvas = () => {
-  const saved = useRef(loadState());
-  const initialBoard = saved.current.boards.find(board => board.id === saved.current.activeBoardId) || saved.current.boards[0];
-  const [boards, setBoards] = useState<CanvasBoard[]>(saved.current.boards);
-  const [activeBoardId, setActiveBoardId] = useState(initialBoard.id);
-  const [nodes, setNodes] = useState<CanvasNode[]>(initialBoard.nodes);
-  const [zoom, setZoom] = useState(initialBoard.zoom);
-  const [pan, setPan] = useState(initialBoard.pan);
+// Inner component that renders after data is loaded - hooks always run unconditionally
+const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
+  // Find active board once to avoid repeated lookups
+  const activeBoard = initialData.boards.find(b => b.id === initialData.activeBoardId) || initialData.boards[0];
+  
+  const [boards, setBoards] = useState<CanvasBoard[]>(initialData.boards);
+  const [activeBoardId, setActiveBoardId] = useState(initialData.activeBoardId);
+  const [nodes, setNodes] = useState<CanvasNode[]>(activeBoard.nodes);
+  const [zoom, setZoom] = useState(activeBoard.zoom);
+  const [pan, setPan] = useState(activeBoard.pan);
   const [isPanning, setIsPanning] = useState(false);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [editingNode, setEditingNode] = useState<CanvasNode | null>(null);
@@ -151,14 +208,29 @@ const MindCanvas = () => {
   const nodeStart = useRef({ x: 0, y: 0 });
 
   const activeBoardTitle = boards.find(board => board.id === activeBoardId)?.title || 'Board 01';
+  const [viewImage, setViewImage] = useState<{ content: string; name: string; color?: string; nodeId?: string; isBlob?: boolean } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [resizing, setResizing] = useState<string | null>(null);
+  const resizeStart = useRef({ x: 0, y: 0, width: 0, height: 0 });
+  const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
+  const [editingBoardTitle, setEditingBoardTitle] = useState('');
+  const [draggingBoardId, setDraggingBoardId] = useState<string | null>(null);
+  const [deleteBoardTarget, setDeleteBoardTarget] = useState<string | null>(null);
+  const [clearBoardTarget, setClearBoardTarget] = useState<string | null>(null);
 
-  useEffect(() => {
-    setBoards(prev => prev.map(board => board.id === activeBoardId ? { ...board, nodes, zoom, pan } : board));
-  }, [activeBoardId, nodes, zoom, pan]);
+  const screenToCanvas = useCallback((cx: number, cy: number) => {
+    const r = containerRef.current?.getBoundingClientRect();
+    if (!r) return { x: 0, y: 0 };
+    return { x: (cx - r.left - pan.x) / zoom, y: (cy - r.top - pan.y) / zoom };
+  }, [pan, zoom]);
 
+  // Persist to IndexedDB on changes
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ boards, activeBoardId }));
-  }, [boards, activeBoardId]);
+    const updatedBoards = boards.map(board => 
+      board.id === activeBoardId ? { ...board, nodes, zoom, pan, updatedAt: Date.now() } : board
+    );
+    saveToDb(updatedBoards, activeBoardId, nodes).catch(console.error);
+  }, [boards, activeBoardId, nodes, zoom, pan]);
 
   const persistActiveBoard = useCallback(() => (
     boards.map(board => board.id === activeBoardId ? { ...board, nodes, zoom, pan } : board)
@@ -170,7 +242,79 @@ const MindCanvas = () => {
     setSelectedNode(null);
     setConnectingFrom(null);
     setInlineEditId(null);
+    setResizing(null);
   }, []);
+
+  // Image handling functions - compress and store as Blob
+  const handleImageUpload = useCallback(async (file: File, position?: { x: number; y: number }) => {
+    if (!file.type.startsWith('image/')) return;
+    
+    try {
+      // Compress image and get Blob
+      const { imageData, imageName, imageType, width, height } = await db.compressAndStoreImage(file);
+      
+      const pos = position || screenToCanvas(window.innerWidth / 2, window.innerHeight / 2);
+      
+      const n: CanvasNode = {
+        id: `n${Date.now()}`,
+        x: pos.x - 150,
+        y: pos.y - 150,
+        content: file.name,
+        type: 'image',
+        connections: [],
+        imageData,      // Blob instead of base64 string
+        imageName,
+        imageType,
+        width: Math.min(width, 400),
+        height: Math.min(height, 400),
+      };
+      setNodes(prev => [...prev, n]);
+      setSelectedNode(n.id);
+    } catch (err) {
+      console.error('Failed to compress image:', err);
+    }
+  }, [screenToCanvas]);
+
+  const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handleImageUpload(file);
+    }
+    e.target.value = '';
+  }, [handleImageUpload]);
+
+  // Ctrl+V paste handler
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            handleImageUpload(file);
+          }
+          break;
+        }
+      }
+    };
+    
+    document.addEventListener('paste', handlePaste);
+    return () => document.removeEventListener('paste', handlePaste);
+  }, [handleImageUpload]);
+
+  // Resize handlers
+  const handleResizeStart = useCallback((e: React.PointerEvent, nodeId: string) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const node = nodes.find(n => n.id === nodeId);
+    if (!node) return;
+    
+    setResizing(nodeId);
+    resizeStart.current = { x: e.clientX, y: e.clientY, width: node.width || 300, height: node.height || 300 };
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  }, [nodes]);
 
   const handleSwitchBoard = useCallback((boardId: string) => {
     if (boardId === activeBoardId) return;
@@ -199,11 +343,125 @@ const MindCanvas = () => {
     resetTransientState();
   }, [persistActiveBoard, resetTransientState]);
 
-  const screenToCanvas = useCallback((cx: number, cy: number) => {
-    const r = containerRef.current?.getBoundingClientRect();
-    if (!r) return { x: 0, y: 0 };
-    return { x: (cx - r.left - pan.x) / zoom, y: (cy - r.top - pan.y) / zoom };
-  }, [pan, zoom]);
+  // Board name editing handlers
+  const handleStartEditBoard = useCallback((boardId: string, currentTitle: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingBoardId(boardId);
+    setEditingBoardTitle(currentTitle);
+  }, []);
+
+  const handleSaveBoardTitle = useCallback(() => {
+    if (editingBoardId && editingBoardTitle.trim()) {
+      setBoards(prev => prev.map(b => b.id === editingBoardId ? { ...b, title: editingBoardTitle.trim() } : b));
+    }
+    setEditingBoardId(null);
+    setEditingBoardTitle('');
+  }, [editingBoardId, editingBoardTitle]);
+
+  const handleBoardTitleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleSaveBoardTitle();
+    } else if (e.key === 'Escape') {
+      setEditingBoardId(null);
+      setEditingBoardTitle('');
+    }
+  }, [handleSaveBoardTitle]);
+
+  // Board deletion handler
+  const handleDeleteBoard = useCallback((boardId: string) => {
+    const board = boards.find(b => b.id === boardId);
+    if (!board) return;
+
+    // Clean up blob URLs from all nodes in this board
+    board.nodes.forEach(node => {
+      if (node.imageData) {
+        const url = db.getImageURL(node.imageData);
+        if (url?.startsWith('blob:')) {
+          URL.revokeObjectURL(url);
+        }
+      }
+    });
+
+    const remainingBoards = boards.filter(b => b.id !== boardId);
+    
+    if (remainingBoards.length === 0) {
+      // Create a new empty board if deleting the last one
+      const newBoard = createBoard('Board 01');
+      setBoards([newBoard]);
+      setActiveBoardId(newBoard.id);
+      setNodes([]);
+      setZoom(newBoard.zoom);
+      setPan(newBoard.pan);
+    } else if (boardId === activeBoardId) {
+      // Switch to another board if deleting active one
+      setBoards(remainingBoards);
+      setActiveBoardId(remainingBoards[0].id);
+      setNodes(remainingBoards[0].nodes);
+      setZoom(remainingBoards[0].zoom);
+      setPan(remainingBoards[0].pan);
+    } else {
+      setBoards(remainingBoards);
+    }
+    resetTransientState();
+    setDeleteBoardTarget(null);
+  }, [boards, activeBoardId, resetTransientState]);
+
+  // Clear board handler - remove all nodes but keep the board
+  const handleClearBoard = useCallback((boardId: string) => {
+    setBoards(prev => prev.map(b => 
+      b.id === boardId ? { ...b, nodes: [] } : b
+    ));
+    if (boardId === activeBoardId) {
+      // Clean up blob URLs from current nodes
+      nodes.forEach(node => {
+        if (node.imageData) {
+          const url = db.getImageURL(node.imageData);
+          if (url?.startsWith('blob:')) {
+            URL.revokeObjectURL(url);
+          }
+        }
+      });
+      setNodes([]);
+    }
+    setClearBoardTarget(null);
+  }, [activeBoardId, nodes]);
+
+  // Board drag and drop reordering
+  const handleDragStart = useCallback((boardId: string, e: React.DragEvent) => {
+    setDraggingBoardId(boardId);
+    e.dataTransfer.effectAllowed = 'move';
+  }, []);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const handleDrop = useCallback((targetBoardId: string, e: React.DragEvent) => {
+    e.preventDefault();
+    if (!draggingBoardId || draggingBoardId === targetBoardId) {
+      setDraggingBoardId(null);
+      return;
+    }
+
+    const dragIndex = boards.findIndex(b => b.id === draggingBoardId);
+    const dropIndex = boards.findIndex(b => b.id === targetBoardId);
+
+    if (dragIndex === -1 || dropIndex === -1) {
+      setDraggingBoardId(null);
+      return;
+    }
+
+    const newBoards = [...boards];
+    const [removed] = newBoards.splice(dragIndex, 1);
+    newBoards.splice(dropIndex, 0, removed);
+    setBoards(newBoards);
+    setDraggingBoardId(null);
+  }, [draggingBoardId, boards]);
+
+  const handleDragEnd = useCallback(() => {
+    setDraggingBoardId(null);
+  }, []);
 
   const getXY = (e: React.PointerEvent) => ({ x: e.clientX, y: e.clientY });
 
@@ -289,6 +547,11 @@ const MindCanvas = () => {
       setInlineEditText('New Sticky');
       return;
     }
+    if (activeTool === 'image') {
+      // Trigger file upload dialog
+      fileInputRef.current?.click();
+      return;
+    }
     if (activeTool === 'connect') {
       setConnectingFrom(null);
       return;
@@ -311,16 +574,28 @@ const MindCanvas = () => {
       setNodes(prev => prev.map(n => n.id === draggingNode ? { ...n, x: nodeStart.current.x + dx, y: nodeStart.current.y + dy } : n));
       return;
     }
+    
+    // Handle resizing
+    if (resizing) {
+      const dx = (x - resizeStart.current.x) / zoom;
+      const dy = (y - resizeStart.current.y) / zoom;
+      const newWidth = Math.max(80, resizeStart.current.width + dx);
+      const newHeight = Math.max(80, resizeStart.current.height + dy);
+      setNodes(prev => prev.map(n => n.id === resizing ? { ...n, width: newWidth, height: newHeight } : n));
+      return;
+    }
+    
     if (!isPanning) return;
     const dx = x - lastPos.current.x;
     const dy = y - lastPos.current.y;
     setPan(prev => ({ x: prev.x + dx, y: prev.y + dy }));
     lastPos.current = { x, y };
-  }, [isPanning, draggingNode, zoom]);
+  }, [isPanning, draggingNode, zoom, resizing]);
 
   const handlePointerUp = useCallback(() => {
     setIsPanning(false);
     setDraggingNode(null);
+    setResizing(null);
   }, []);
 
   const handleNodeDoubleClick = useCallback((e: React.MouseEvent, nodeId: string) => {
@@ -334,6 +609,14 @@ const MindCanvas = () => {
   }, [nodes]);
 
   const handleDeleteNode = (id: string) => {
+    // Clean up blob URL to prevent memory leak
+    const node = nodes.find(n => n.id === id);
+    if (node?.imageData) {
+      const url = db.getImageURL(node.imageData);
+      if (url?.startsWith('blob:')) {
+        URL.revokeObjectURL(url);
+      }
+    }
     setNodes(prev => prev.filter(n => n.id !== id).map(n => ({ ...n, connections: n.connections.filter(c => c !== id) })));
     setDeleteTarget(null);
     setSelectedNode(null);
@@ -377,6 +660,7 @@ const MindCanvas = () => {
     { tool: 'select', icon: MousePointer, label: 'Move' },
     { tool: 'add', icon: Type, label: 'Node' },
     { tool: 'sticky', icon: StickyNote, label: 'Sticky' },
+    { tool: 'image', icon: Image, label: 'Image' },
     { tool: 'connect', icon: Link, label: 'Arrow' },
     { tool: 'unlink', icon: Unlink, label: 'Unlink' },
   ];
@@ -397,15 +681,44 @@ const MindCanvas = () => {
         </div>
       </div>
 
-      <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0">
+      <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide">
         {boards.map(board => (
-          <button
-            key={board.id}
-            onClick={() => handleSwitchBoard(board.id)}
-            className={`glass-panel whitespace-nowrap px-3 py-2 text-xs font-medium transition-all ${board.id === activeBoardId ? 'border-primary/50 text-primary neon-glow' : 'text-muted-foreground hover:text-foreground'}`}
+          <div 
+            key={board.id} 
+            className={`relative ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
+            draggable
+            onDragStart={(e) => handleDragStart(board.id, e)}
+            onDragOver={handleDragOver}
+            onDrop={(e) => handleDrop(board.id, e)}
+            onDragEnd={handleDragEnd}
+
           >
-            {board.title}
-          </button>
+            <div className="flex items-center gap-1">
+              <GripVertical className="w-3 h-3 text-muted-foreground/50 cursor-grab" />
+              {editingBoardId === board.id ? (
+                <input
+                  autoFocus
+                  type="text"
+                  value={editingBoardTitle}
+                  onChange={(e) => setEditingBoardTitle(e.target.value)}
+                  onBlur={handleSaveBoardTitle}
+                  onKeyDown={handleBoardTitleKeyDown}
+                  className="glass-panel whitespace-nowrap px-3 py-2 text-xs font-medium bg-background/80 border border-primary/50 text-primary min-w-[100px] outline-none"
+                />
+              ) : (
+                <button
+                  onClick={() => handleSwitchBoard(board.id)}
+                  onDoubleClick={(e) => handleStartEditBoard(board.id, board.title, e)}
+                  className={`glass-panel whitespace-nowrap px-3 py-2 text-xs font-medium transition-all ${board.id === activeBoardId ? 'border-primary/50 text-primary neon-glow' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  {board.title}
+                  {board.nodes.length > 0 && (
+                    <span className="ml-1.5 text-[10px] opacity-60">({board.nodes.length})</span>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
         ))}
         <button
           onClick={handleCreateBoard}
@@ -430,6 +743,21 @@ const MindCanvas = () => {
             <span>{label}</span>
           </button>
         ))}
+        {/* Clear and Delete board buttons in toolbar */}
+        <button
+          onClick={() => activeBoardId && setClearBoardTarget(activeBoardId)}
+          className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-neon-amber hover:bg-neon-amber/10 border border-transparent hover:border-neon-amber/30 transition-all"
+          title="Clear board"
+        >
+          <Ban className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={() => activeBoardId && setDeleteBoardTarget(activeBoardId)}
+          className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 border border-transparent hover:border-destructive/30 transition-all"
+          title="Delete board"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
         {connectingFrom && (
           <span className="text-[10px] text-primary animate-pulse ml-1">Click target node...</span>
         )}
@@ -470,18 +798,45 @@ const MindCanvas = () => {
           opacity: 0.04,
         }} />
 
-        {/* SVG connections */}
+        {/* SVG connections with marching ants animation */}
         <svg className="absolute inset-0 w-full h-full" style={{ overflow: 'visible', pointerEvents: activeTool === 'unlink' ? 'auto' : 'none' }}>
           <defs>
-            <filter id="cGlow"><feGaussianBlur stdDeviation="3" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
-            <marker id="ah" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
-              <path d="M 0 0 L 10 4 L 0 8 z" fill="hsla(185,80%,55%,0.7)" />
+            {/* Glowing filter for connections */}
+            <filter id="cGlow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="4" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            
+            {/* Purple glow filter */}
+            <filter id="cGlowPurple" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="3" result="b" />
+              <feFlood floodColor="hsl(290,100%,56%)" floodOpacity="0.5" result="color"/>
+              <feComposite in="color" in2="b" operator="in" result="glow"/>
+              <feMerge>
+                <feMergeNode in="glow" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            
+            {/* Animated dash pattern for marching ants */}
+            <linearGradient id="dataFlowGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="hsl(185,100%,50%)" stopOpacity="0.2" />
+              <stop offset="50%" stopColor="hsl(185,100%,50%)" stopOpacity="1" />
+              <stop offset="100%" stopColor="hsl(185,100%,50%)" stopOpacity="0.2" />
+            </linearGradient>
+            
+            <marker id="ah" markerWidth="12" markerHeight="10" refX="10" refY="5" orient="auto">
+              <path d="M 0 0 L 12 5 L 0 10 z" fill="hsl(185,100%,50%)" />
             </marker>
-            <marker id="ahP" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
-              <path d="M 0 0 L 10 4 L 0 8 z" fill="hsla(185,80%,55%,0.3)" />
+            <marker id="ahP" markerWidth="12" markerHeight="10" refX="10" refY="5" orient="auto">
+              <path d="M 0 0 L 12 5 L 0 10 z" fill="hsl(185,100%,50%,0.4)" />
             </marker>
           </defs>
           <g style={{ transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}>
+            {/* Connection lines with marching ants animation */}
             {nodes.map(node =>
               node.connections.map(cid => {
                 const t = nodes.find(n => n.id === cid);
@@ -492,27 +847,60 @@ const MindCanvas = () => {
                 const to = getEdgePoint(t, fromCenter);
                 return (
                   <g key={`${node.id}-${cid}`}>
+                    {/* Outer glow */}
                     <path d={curvePath(from, to)}
-                      stroke="hsla(185,80%,55%,0.4)" strokeWidth={2} fill="none" markerEnd="url(#ah)" filter="url(#cGlow)" />
+                      stroke="hsl(185,100%,50%,0.15)" strokeWidth={8} fill="none" 
+                      style={{ filter: 'blur(4px)' }}
+                    />
+                    {/* Main animated line - marching ants */}
+                    <path 
+                      d={curvePath(from, to)}
+                      stroke="hsl(185,100%,50%,0.6)" 
+                      strokeWidth={2} 
+                      fill="none" 
+                      markerEnd="url(#ah)" 
+                      filter="url(#cGlow)"
+                      strokeDasharray="8 4"
+                      className="data-flow-line"
+                    />
+                    {/* Traveling pulse effect */}
+                    <path 
+                      d={curvePath(from, to)}
+                      stroke="hsl(185,100%,80%,0.8)" 
+                      strokeWidth={1.5} 
+                      fill="none" 
+                      strokeDasharray="2 10"
+                      className="data-flow-pulse"
+                    />
+                    
                     {/* Clickable hit area for unlinking */}
                     <path d={curvePath(from, to)}
                       stroke="transparent" strokeWidth={14} fill="none"
                       style={{ pointerEvents: activeTool === 'unlink' ? 'stroke' : 'none', cursor: 'pointer' }}
                       onClick={(e) => { e.stopPropagation(); handleUnlinkEdge(node.id, cid); }}
                     />
+                    
                     {/* Unlink indicator on hover */}
                     {activeTool === 'unlink' && (
                       <circle cx={(from.x + to.x) / 2} cy={(from.y + to.y) / 2} r={8}
-                        fill="hsla(0,70%,50%,0.15)" stroke="hsla(0,70%,50%,0.4)" strokeWidth={1}
+                        fill="hsla(0,80%,50%,0.15)" stroke="hsla(0,80%,50%,0.4)" strokeWidth={1}
                         style={{ pointerEvents: 'none' }} />
                     )}
                   </g>
                 );
               })
             )}
+            {/* Connection preview with animated dash */}
             {connectPreview && (
               <path d={curvePath(connectPreview.from, connectPreview.to)}
-                stroke="hsla(185,80%,55%,0.25)" strokeWidth={2} strokeDasharray="8 4" fill="none" markerEnd="url(#ahP)" />
+                stroke="hsl(185,100%,50%,0.3)" 
+                strokeWidth={2} 
+                strokeDasharray="6 3" 
+                fill="none" 
+                markerEnd="url(#ahP)"
+                className="data-flow-line"
+                style={{ animationDirection: 'reverse' }}
+              />
             )}
           </g>
         </svg>
@@ -523,6 +911,7 @@ const MindCanvas = () => {
             const c = nodeColors[node.type];
             const sel = selectedNode === node.id;
             const sticky = node.type === 'sticky';
+            const isImage = node.type === 'image';
             const editing = inlineEditId === node.id;
 
             return (
@@ -531,12 +920,46 @@ const MindCanvas = () => {
                 className={`absolute select-none ${sel ? 'z-20' : 'z-10'}`}
                 style={{
                   left: node.x, top: node.y,
-                  width: sticky ? (node.width || STICKY_WIDTH) : (node.width || NODE_WIDTH),
+                  width: (sticky || isImage) ? (node.width || (isImage ? 300 : STICKY_WIDTH)) : (node.width || NODE_WIDTH),
                   transition: draggingNode === node.id ? 'none' : 'box-shadow 0.2s',
                 }}
                 onDoubleClick={(e) => handleNodeDoubleClick(e, node.id)}
               >
-                {sticky ? (
+                {isImage ? (
+                  <div className={`relative rounded-xl shadow-lg overflow-hidden ${sel ? 'ring-2 ring-primary/50' : ''}`}
+                    style={{
+                      background: c.bg,
+                      border: `1px solid ${c.border}`,
+                      height: node.height || 300,
+                      boxShadow: sel ? `0 0 30px ${c.glow}` : '0 8px 24px rgba(0,0,0,0.3)',
+                    }}
+                  >
+                    {(node.imageData || node.image) && (
+                      <img 
+                        src={db.getImageURL(node.imageData || node.image) || ''} 
+                        alt={node.imageName || 'Image'} 
+                        className="w-full h-full object-cover"
+                        style={{ pointerEvents: 'none' }}
+                        onError={(e) => {
+                          // Fallback for legacy base64 images
+                          if (node.image && node.image.startsWith('data:')) {
+                            (e.target as HTMLImageElement).src = node.image;
+                          }
+                        }}
+                      />
+                    )}
+                    {/* Resize handle */}
+                    {sel && (
+                      <div 
+                        className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize"
+                        style={{
+                          background: 'linear-gradient(135deg, transparent 50%, hsl(var(--primary) / 0.6) 50%)',
+                        }}
+                        onPointerDown={(e) => handleResizeStart(e, node.id)}
+                      />
+                    )}
+                  </div>
+                ) : sticky ? (
                   <div className={`relative rounded-[1.1rem] shadow-lg ${sel ? 'shadow-xl' : ''}`}
                     style={{
                       background: node.color || stickyBgs[0],
@@ -547,6 +970,16 @@ const MindCanvas = () => {
                         ? `0 0 30px hsl(var(--primary) / 0.25), 0 16px 36px hsl(var(--background) / 0.45)`
                         : '0 14px 34px hsl(var(--background) / 0.35)',
                     }}>
+                    {/* Resize handle for sticky */}
+                    {sel && (
+                      <div 
+                        className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize"
+                        style={{
+                          background: 'linear-gradient(135deg, transparent 50%, hsl(0,70%,50%) 50%)',
+                        }}
+                        onPointerDown={(e) => handleResizeStart(e, node.id)}
+                      />
+                    )}
                     <div className="pointer-events-none absolute inset-x-0 top-0 h-9 rounded-t-[1.1rem]" style={{ background: 'linear-gradient(180deg, hsl(var(--foreground) / 0.12), transparent)' }} />
                     <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 z-30">
                       <div className="w-5 h-5 rounded-full flex items-center justify-center"
@@ -579,6 +1012,17 @@ const MindCanvas = () => {
                       minHeight: node.height || NODE_HEIGHT,
                       boxShadow: sel ? `0 0 25px ${c.glow}` : undefined,
                     }}>
+                    {/* Resize handle for regular nodes */}
+                    {sel && (
+                      <div 
+                        className="absolute bottom-0 right-0 w-3 h-3 cursor-se-resize"
+                        style={{
+                          background: `linear-gradient(135deg, transparent 50%, ${c.text} 50%)`,
+                          opacity: 0.5,
+                        }}
+                        onPointerDown={(e) => handleResizeStart(e, node.id)}
+                      />
+                    )}
                     {editing ? (
                       <input autoFocus value={inlineEditText}
                         onChange={(e) => setInlineEditText(e.target.value)}
@@ -601,8 +1045,18 @@ const MindCanvas = () => {
                 {sel && !editing && (
                   <motion.div initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }}
                     className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 z-30">
-                    <button onPointerDown={(e) => { e.stopPropagation(); setEditingNode(node); setEditContent(node.content); setEditType(node.type); }}
-                      className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Edit3 className="w-3 h-3" /></button>
+                    {(isImage && (node.imageData || node.image)) && (
+                      <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: db.getImageURL(node.imageData || node.image) || '', name: node.imageName || 'Image', isBlob: !!node.imageData }); }}
+                        className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Eye className="w-3 h-3" /></button>
+                    )}
+                    {sticky && (
+                      <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: node.content, name: node.content || 'Sticky Note', color: node.color, nodeId: node.id }); }}
+                        className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Eye className="w-3 h-3" /></button>
+                    )}
+                    {!isImage && !sticky && (
+                      <button onPointerDown={(e) => { e.stopPropagation(); setEditingNode(node); setEditContent(node.content); setEditType(node.type); }}
+                        className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Edit3 className="w-3 h-3" /></button>
+                    )}
                     <button onPointerDown={(e) => { e.stopPropagation(); setDeleteTarget(node.id); }}
                       className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-destructive"><Trash2 className="w-3 h-3" /></button>
                   </motion.div>
@@ -629,9 +1083,10 @@ const MindCanvas = () => {
 
         {/* Help hint */}
         <div className="absolute top-2 left-2 text-[10px] text-muted-foreground/50 pointer-events-none">
-          {activeTool === 'select' && 'Drag background to pan • Drag nodes to move • Double-click to edit'}
+          {activeTool === 'select' && 'Drag background to pan • Drag nodes to move • Double-click to edit • Ctrl+V to paste image'}
           {activeTool === 'add' && '✦ Click anywhere to place a node'}
           {activeTool === 'sticky' && '✦ Click anywhere to place a sticky note'}
+          {activeTool === 'image' && '✦ Click to upload image or use Ctrl+V to paste'}
           {activeTool === 'connect' && (connectingFrom ? '✦ Now click the target node' : '✦ Click source node first')}
           {activeTool === 'unlink' && '✦ Click on an arrow to remove it'}
         </div>
@@ -673,8 +1128,143 @@ const MindCanvas = () => {
       <ConfirmDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}
         title="Delete Node?" description="This node and its connections will be permanently removed."
         onConfirm={() => deleteTarget && handleDeleteNode(deleteTarget)} />
+
+      {/* Delete Board Confirmation */}
+      <ConfirmDialog open={!!deleteBoardTarget} onOpenChange={() => setDeleteBoardTarget(null)}
+        title="Delete Board?" description="This board and all its nodes will be permanently removed. This action cannot be undone."
+        onConfirm={() => deleteBoardTarget && handleDeleteBoard(deleteBoardTarget)} />
+
+      {/* Clear Board Confirmation */}
+      <ConfirmDialog open={!!clearBoardTarget} onOpenChange={() => setClearBoardTarget(null)}
+        title="Clear Board?" description="All nodes on this board will be permanently removed. The board will remain empty."
+        confirmLabel="Clear"
+        onConfirm={() => clearBoardTarget && handleClearBoard(clearBoardTarget)} />
+
+      {/* Full view modal for images and sticky notes */}
+      <AnimatePresence>
+        {viewImage && (
+          <motion.div 
+            initial={{ opacity: 0 }} 
+            animate={{ opacity: 1 }} 
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
+            onClick={() => {
+              // Revoke blob URL to prevent memory leak
+              if (viewImage.isBlob && viewImage.content.startsWith('blob:')) {
+                URL.revokeObjectURL(viewImage.content);
+              }
+              setViewImage(null);
+            }}
+          >
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }} 
+              animate={{ scale: 1, opacity: 1 }} 
+              exit={{ scale: 0.9, opacity: 0 }}
+              className={`relative max-w-[90vw] ${viewImage.color ? 'flex items-center justify-center' : ''}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {viewImage.color ? (
+                <div className="relative p-6 rounded-2xl w-[600px] max-w-[90vw] max-h-[85vh] shadow-2xl flex flex-col"
+                  style={{ 
+                    background: viewImage.color || 'linear-gradient(180deg, hsl(45, 90%, 60% / 0.35), hsl(45, 90%, 60% / 0.18))',
+                    backdropFilter: 'blur(20px)',
+                    border: '1px solid hsl(45, 90%, 60% / 0.4)',
+                  }}>
+                  <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-10">
+                    <div className="w-6 h-6 rounded-full flex items-center justify-center"
+                      style={{ background: 'linear-gradient(135deg, hsl(0,70%,50%), hsl(0,70%,40%))', boxShadow: '0 2px 6px rgba(0,0,0,0.4)' }}>
+                      <Pin className="w-3 h-3 text-white" />
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto mt-2">
+                    <textarea
+                      value={viewImage.content}
+                      onChange={(e) => setViewImage({ ...viewImage, content: e.target.value })}
+                      className="w-full h-full min-h-[300px] bg-transparent border-none text-lg font-medium text-foreground resize-none outline-none placeholder:text-foreground/45"
+                      placeholder="Write something..."
+                      style={{ wordWrap: 'break-word', whiteSpace: 'pre-wrap' }}
+                    />
+                  </div>
+                  <div className="flex justify-between gap-2 mt-4 pt-4 border-t border-foreground/10">
+                    <button 
+                      onClick={() => setViewImage(null)}
+                      className="px-4 py-2 glass-panel border border-muted/30 rounded-lg text-muted-foreground text-sm font-medium hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                    <button 
+                      onClick={() => {
+                        if (viewImage.nodeId) {
+                          setNodes(prev => prev.map(n => n.id === viewImage.nodeId ? { ...n, content: viewImage.content } : n));
+                        }
+                        setViewImage(null);
+                      }}
+                      className="px-4 py-2 bg-primary/20 border border-primary/40 rounded-lg text-primary text-sm font-medium hover:bg-primary/30"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <img 
+                  src={viewImage.content} 
+                  alt={viewImage.name} 
+                  className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl"
+                />
+              )}
+              <button 
+                onClick={() => setViewImage(null)}
+                className="absolute top-2 right-2 w-8 h-8 rounded-full glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Hidden file input for image upload */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleFileSelect}
+      />
     </div>
   );
+};
+
+// Loading state component - separate from main component to avoid hooks issues
+const LoadingState = () => (
+  <div className="flex h-[calc(100vh-2rem)] min-h-[720px] w-full items-center justify-center">
+    <div className="text-muted-foreground animate-pulse">Loading canvas...</div>
+  </div>
+);
+
+const MindCanvas = () => {
+  const [isLoading, setIsLoading] = useState(true);
+  const [canvasState, setCanvasState] = useState<CanvasState | null>(null);
+  const loaded = useRef(false);
+
+  useEffect(() => {
+    if (loaded.current) return;
+    loaded.current = true;
+    
+    loadState().then(state => {
+      setCanvasState(state);
+      setIsLoading(false);
+    }).catch(err => {
+      console.error('[MindCanvas] Failed to load:', err);
+      setIsLoading(false);
+    });
+  }, []);
+
+  if (isLoading || !canvasState) {
+    return <LoadingState />;
+  }
+
+  return <CanvasContent initialData={canvasState} />;
 };
 
 export default MindCanvas;

@@ -14,7 +14,9 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ["Space Grotesk", "system-ui", "sans-serif"],
+        sans: ["Rajdhani", "Space Grotesk", "system-ui", "sans-serif"],
+        display: ["Orbitron", "Rajdhani", "sans-serif"],
+        mono: ["JetBrains Mono", "Fira Code", "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -98,6 +100,38 @@ export default {
           "0%": { transform: "translateX(100%)" },
           "100%": { transform: "translateX(0)" },
         },
+        "glitch": {
+          "0%, 100%": { transform: "translate(0)" },
+          "20%": { transform: "translate(-2px, 2px)" },
+          "40%": { transform: "translate(-2px, -2px)" },
+          "60%": { transform: "translate(2px, 2px)" },
+          "80%": { transform: "translate(2px, -2px)" },
+        },
+        "unfurl": {
+          "0%": { transform: "scaleY(0)", opacity: "0" },
+          "60%": { transform: "scaleY(1.1)" },
+          "100%": { transform: "scaleY(1)", opacity: "1" },
+        },
+        "breathing-glow": {
+          "0%, 100%": { boxShadow: "0 0 5px hsl(var(--neon-cyan) / 0.3), 0 0 20px hsl(var(--neon-cyan) / 0.1)" },
+          "50%": { boxShadow: "0 0 20px hsl(var(--neon-cyan) / 0.5), 0 0 40px hsl(var(--neon-cyan) / 0.2), 0 0 60px hsl(var(--neon-cyan) / 0.1)" },
+        },
+        "march-ants": {
+          "0%": { strokeDashoffset: "0" },
+          "100%": { strokeDashoffset: "-20" },
+        },
+        "pulse-ring": {
+          "0%": { transform: "scale(0.8)", opacity: "1" },
+          "100%": { transform: "scale(2)", opacity: "0" },
+        },
+        "scanline": {
+          "0%": { transform: "translateY(-100%)" },
+          "100%": { transform: "translateY(100vh)" },
+        },
+        "data-flow": {
+          "0%": { strokeDashoffset: "24" },
+          "100%": { strokeDashoffset: "0" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -105,6 +139,13 @@ export default {
         "fade-in": "fade-in 0.4s ease-out",
         "scale-in": "scale-in 0.3s ease-out",
         "slide-in-right": "slide-in-right 0.3s ease-out",
+        "glitch": "glitch 0.3s ease-in-out",
+        "unfurl": "unfurl 0.5s cubic-bezier(0.16, 1, 0.3, 1)",
+        "breathing-glow": "breathing-glow 3s ease-in-out infinite",
+        "march-ants": "march-ants 0.6s linear infinite",
+        "pulse-ring": "pulse-ring 2s ease-out infinite",
+        "scanline": "scanline 4s linear infinite",
+        "data-flow": "data-flow 1s linear infinite",
       },
     },
   },

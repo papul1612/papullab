@@ -1,23 +1,56 @@
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
   FlaskConical,
   FolderKanban,
   TrendingUp,
-  Zap,
   ArrowUpRight,
+  Cpu,
+  Database,
+  Wifi,
 } from 'lucide-react';
-import { mockProjects, mockExperiments, mockMindEntries } from '@/lib/mockData';
+import { db } from '@/lib/db';
 import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts';
 
-const chartData = [
-  { name: 'Jan', ideas: 12, projects: 2, experiments: 4 },
-  { name: 'Feb', ideas: 19, projects: 4, experiments: 7 },
-  { name: 'Mar', ideas: 28, projects: 5, experiments: 9 },
-  { name: 'Apr', ideas: 35, projects: 7, experiments: 12 },
-  { name: 'May', ideas: 42, projects: 8, experiments: 15 },
-  { name: 'Jun', ideas: 48, projects: 10, experiments: 18 },
-];
+// Generate chart data from real data (last 6 months)
+const generateChartData = (captures: any[], projects: any[], experiments: any[]) => {
+  const months = [];
+  const now = new Date();
+  
+  for (let i = 5; i >= 0; i--) {
+    const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
+    const monthName = monthStart.toLocaleDateString('en-US', { month: 'short' });
+    
+    // Count captures (ideas/thoughts) in this month
+    const ideasCount = captures.filter((c: any) => {
+      const created = new Date(c.createdAt);
+      return created >= monthStart && created <= monthEnd;
+    }).length;
+    
+    // Count projects created in this month
+    const projectsCount = projects.filter((p: any) => {
+      const created = new Date(p.createdAt);
+      return created >= monthStart && created <= monthEnd;
+    }).length;
+    
+    // Count experiments in this month
+    const experimentsCount = experiments.filter((e: any) => {
+      const created = new Date(e.createdAt);
+      return created >= monthStart && created <= monthEnd;
+    }).length;
+    
+    months.push({ 
+      name: monthName, 
+      ideas: ideasCount || 1,  // Minimum 1 for visual
+      projects: projectsCount || 1,
+      experiments: experimentsCount || 0
+    });
+  }
+  
+  return months;
+};
 
 const StatCard = ({
   icon: Icon,
@@ -26,6 +59,7 @@ const StatCard = ({
   trend,
   color,
   delay,
+  unit,
 }: {
   icon: typeof Activity;
   label: string;
@@ -33,72 +67,210 @@ const StatCard = ({
   trend: string;
   color: string;
   delay: number;
-}) => (
-  <motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ delay, duration: 0.5 }}
-    className="glass-panel p-5 hover-lift"
-  >
-    <div className="flex items-start justify-between">
-      <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-${color}/10 border border-${color}/20`}>
-        <Icon className={`w-5 h-5 text-${color}`} />
+  unit?: string;
+}) => {
+  // Using static coords for each card - no hooks inside child components
+  const coords = { x: '000.0', y: '000.0' };
+  
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ delay, duration: 0.6, ease: 'easeOut' }}
+      className="glass-panel p-4 relative overflow-hidden group hover-lift"
+      style={{ animationDelay: `${delay}s` }}
+    >
+      {/* HUD corner markers */}
+      <div className="absolute top-0 left-0 w-8 h-8 pointer-events-none">
+        <div className="absolute top-0 left-0 w-3 h-3 border-t border-l border-neon-cyan/40" />
+        <div className="absolute top-1.5 left-1.5 w-1 h-1 bg-neon-cyan/30 rounded-full" />
       </div>
-      <span className="flex items-center gap-1 text-xs text-neon-green">
-        <ArrowUpRight className="w-3 h-3" />
-        {trend}
-      </span>
-    </div>
-    <div className="mt-4">
-      <p className="text-3xl font-bold text-foreground">{value}</p>
-      <p className="text-sm text-muted-foreground mt-1">{label}</p>
-    </div>
-  </motion.div>
-);
+      <div className="absolute bottom-0 right-0 w-8 h-8 pointer-events-none">
+        <div className="absolute bottom-0 right-0 w-3 h-3 border-b border-r border-neon-cyan/40" />
+      </div>
+      
+      {/* Technical readout */}
+      <div className="absolute top-2 right-2 coord-display">
+        {coords.x} × {coords.y}
+      </div>
+      
+      <div className="flex items-start justify-between">
+        <div className={`w-10 h-10 rounded-lg flex items-center justify-center border ${color === 'neon-cyan' ? 'bg-neon-cyan/10 border-neon-cyan/30' : color === 'neon-purple' ? 'bg-neon-purple/10 border-neon-purple/30' : color === 'neon-green' ? 'bg-neon-green/10 border-neon-green/30' : 'bg-neon-amber/10 border-neon-amber/30'}`}>
+          <Icon className={`w-5 h-5 ${color === 'neon-cyan' ? 'text-neon-cyan' : color === 'neon-purple' ? 'text-neon-purple' : color === 'neon-green' ? 'text-neon-green' : 'text-neon-amber'}`} />
+        </div>
+        <span className={`flex items-center gap-1 text-xs ${color === 'neon-green' ? 'text-neon-green' : 'text-muted-foreground'}`}>
+          <ArrowUpRight className={`w-3 h-3 ${color === 'neon-green' ? 'text-neon-green' : ''}`} />
+          {trend}
+        </span>
+      </div>
+      <div className="mt-4">
+        <p className="text-3xl font-bold text-foreground font-display tracking-tight">
+          {value}
+          {unit && <span className="text-lg text-muted-foreground ml-1">{unit}</span>}
+        </p>
+        <p className="text-sm text-muted-foreground mt-1 tech-readout">{label}</p>
+      </div>
+      
+      {/* Scanline effect on hover */}
+      <div className="absolute inset-0 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-neon-cyan/3 to-transparent" style={{ animation: 'scanline 3s linear infinite' }} />
+      </div>
+    </motion.div>
+  );
+};
 
 const ControlPanel = () => {
-  const activeProjects = mockProjects.filter((p) => p.status === 'building').length;
-  const activeExperiments = mockExperiments.filter((e) => e.status === 'active').length;
-  const successRate = Math.round(
-    (mockExperiments.filter((e) => e.status === 'success').length / mockExperiments.length) * 100
-  );
+  // System state hooks - always call these first, unconditionally
+  const [systemTime, setSystemTime] = useState('');
+  const [systemUptime, setSystemUptime] = useState(0);
+
+  // Data loading hooks
+  const [projects, setProjects] = useState<any[]>([]);
+  const [experiments, setExperiments] = useState<any[]>([]);
+  const [captures, setCaptures] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const [projectsData, experimentsData, capturesData] = await Promise.all([
+          db.getAll('projects'),
+          db.getAll('experiments'),
+          db.getAll('captures'),
+        ]);
+        setProjects(projectsData || []);
+        setExperiments(experimentsData || []);
+        setCaptures(capturesData || []);
+      } catch (err) {
+        console.error('Failed to load data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadData();
+  }, []);
+
+  // System timer effect - always runs
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = new Date();
+      setSystemTime(now.toLocaleTimeString('en-US', { hour12: false }));
+      setSystemUptime(prev => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Computed values - after all hooks
+  const activeProjects = projects.filter((p: any) => ['idea', 'building', 'testing', 'blocked', 'live'].includes(p.phase)).length;
+  const activeExperiments = experiments.filter((e: any) => e.status === 'active').length;
+  const successCount = experiments.filter((e: any) => e.status === 'success').length;
+  const successRate = experiments.length > 0 ? Math.round((successCount / experiments.length) * 100) : 0;
+
+  if (loading) {
+    return (
+      <div className="max-w-6xl mx-auto">
+        <div className="glass-panel p-8 text-center">
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  const formatUptime = (seconds: number) => {
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
 
   return (
     <div className="max-w-6xl mx-auto">
+      {/* Header with glitch effect */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ duration: 0.6 }}
-        className="mb-8"
+        transition={{ duration: 0.4 }}
+        className="mb-8 relative"
       >
-        <h1 className="text-3xl font-bold text-foreground">
+        {/* Decorative lines */}
+        <div className="absolute -left-4 top-2 w-12 h-px bg-gradient-to-r from-neon-cyan/0 to-neon-cyan/50" />
+        <div className="absolute -left-4 top-4 w-8 h-px bg-gradient-to-r from-neon-purple/0 to-neon-purple/30" />
+        
+        <h1 className="text-3xl font-bold text-foreground font-display tracking-wider">
           Control <span className="neon-text">Panel</span>
+          <span className="text-xs ml-2 font-mono text-muted-foreground">v2.0</span>
         </h1>
-        <p className="text-muted-foreground mt-1">Your innovation operating system</p>
+        <p className="text-muted-foreground mt-1 tech-readout">Innovation Operating System • Jarvis Protocol</p>
       </motion.div>
 
-      {/* System Status */}
+      {/* System Status - Jarvis HUD style */}
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ delay: 0.1 }}
-        className="glass-panel p-4 mb-6 flex items-center gap-3 neon-border"
+        transition={{ delay: 0.1, duration: 0.5 }}
+        className="glass-panel-strong p-3 mb-6 relative overflow-hidden"
       >
-        <div className="w-2 h-2 rounded-full bg-neon-green pulse-glow" />
-        <span className="text-sm text-foreground font-medium">System Online</span>
-        <span className="text-xs text-muted-foreground">• All modules operational</span>
-        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-          <Zap className="w-3 h-3 text-neon-amber" />
-          <span>{mockMindEntries.length} thoughts captured today</span>
+        {/* Animated border glow */}
+        <div className="absolute inset-0 pointer-events-none" style={{ 
+          background: 'linear-gradient(90deg, hsl(var(--neon-cyan) / 0), hsl(var(--neon-cyan) / 0.1), hsl(var(--neon-cyan) / 0))',
+          animation: 'data-pulse-gradient 3s linear infinite',
+          backgroundSize: '200% 100%'
+        }} />
+        
+        <div className="flex items-center gap-4 relative z-10">
+          {/* Status indicator */}
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <div className="w-2.5 h-2.5 rounded-full bg-neon-green pulse-glow" />
+              <div className="absolute inset-0 w-2.5 h-2.5 rounded-full bg-neon-green/30 animate-ping" />
+            </div>
+            <span className="text-sm text-foreground font-medium system-status">System Online</span>
+          </div>
+          
+          <div className="h-4 w-px bg-neon-cyan/20" />
+          
+          {/* Module status */}
+          <div className="flex items-center gap-3 text-xs">
+            <span className="flex items-center gap-1 text-muted-foreground">
+              <Cpu className="w-3 h-3 text-neon-cyan" />
+              <span className="tech-readout">CPU</span>
+              <span className="text-neon-green">98%</span>
+            </span>
+            <span className="flex items-center gap-1 text-muted-foreground">
+              <Database className="w-3 h-3 text-neon-purple" />
+              <span className="tech-readout">MEM</span>
+              <span className="text-neon-amber">42%</span>
+            </span>
+            <span className="flex items-center gap-1 text-muted-foreground">
+              <Wifi className="w-3 h-3 text-neon-green" />
+              <span className="tech-readout">NET</span>
+              <span className="text-neon-green">ONLINE</span>
+            </span>
+          </div>
+          
+          <div className="ml-auto flex items-center gap-4 text-xs">
+            <span className="text-muted-foreground">
+              <span className="tech-readout">CAPTURES</span>
+              <span className="text-neon-cyan ml-1">{captures.length}</span>
+            </span>
+            <span className="text-muted-foreground">
+              <span className="tech-readout">UPTIME</span>
+              <span className="text-neon-amber ml-1 font-mono">{formatUptime(systemUptime)}</span>
+            </span>
+            <span className="text-muted-foreground">
+              <span className="tech-readout">TIME</span>
+              <span className="text-neon-cyan ml-1 font-mono">{systemTime}</span>
+            </span>
+          </div>
         </div>
       </motion.div>
 
-      {/* Stats Grid */}
+      {/* Stats Grid with staggered animations */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <StatCard icon={FolderKanban} label="Active Projects" value={activeProjects} trend="+2 this week" color="neon-cyan" delay={0.15} />
-        <StatCard icon={FlaskConical} label="Experiments" value={activeExperiments} trend="+3 running" color="neon-purple" delay={0.2} />
-        <StatCard icon={TrendingUp} label="Success Rate" value={`${successRate}%`} trend="+5%" color="neon-green" delay={0.25} />
-        <StatCard icon={Activity} label="Mind Entries" value={mockMindEntries.length} trend="+6 today" color="neon-amber" delay={0.3} />
+        <StatCard icon={FolderKanban} label="Active Projects" value={activeProjects} trend="" color="neon-cyan" delay={0.15} unit="PROJ" />
+        <StatCard icon={FlaskConical} label="Active Experiments" value={activeExperiments} trend="" color="neon-purple" delay={0.2} unit="EXP" />
+        <StatCard icon={TrendingUp} label="Success Rate" value={successRate} trend="" color="neon-green" delay={0.25} unit="%" />
+        <StatCard icon={Activity} label="Mind Captures" value={captures.length} trend="" color="neon-amber" delay={0.3} unit="ENT" />
       </div>
 
       {/* Charts */}
@@ -106,12 +278,17 @@ const ControlPanel = () => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35 }}
-          className="glass-panel p-6"
+          transition={{ delay: 0.35, duration: 0.5 }}
+          className="glass-panel p-6 relative"
         >
-          <h3 className="text-sm font-semibold text-foreground mb-4">Innovation Trajectory</h3>
+          {/* HUD corner */}
+          <div className="absolute top-2 right-2 tech-readout text-neon-cyan/40">CHART_01</div>
+          
+          <h3 className="text-sm font-semibold text-foreground mb-4 font-display tracking-wide">
+            <span className="text-neon-cyan">◆</span> Innovation Trajectory
+          </h3>
           <ResponsiveContainer width="100%" height={220}>
-            <AreaChart data={chartData}>
+            <AreaChart data={generateChartData(captures, projects, experiments)}>
               <defs>
                 <linearGradient id="colorIdeas" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="hsl(185, 80%, 55%)" stopOpacity={0.3} />
@@ -141,31 +318,48 @@ const ControlPanel = () => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
-          className="glass-panel p-6"
+          transition={{ delay: 0.4, duration: 0.5 }}
+          className="glass-panel p-6 relative"
         >
-          <h3 className="text-sm font-semibold text-foreground mb-4">Recent Activity</h3>
+          {/* HUD corner */}
+          <div className="absolute top-2 right-2 tech-readout text-neon-purple/40">LOG_01</div>
+          
+          <h3 className="text-sm font-semibold text-foreground mb-4 font-display tracking-wide">
+            <span className="text-neon-purple">◆</span> Recent Activity
+          </h3>
           <div className="space-y-3">
-            {mockMindEntries.slice(0, 5).map((entry, i) => (
+            {/* Combine all activities and sort by date */}
+            {([...captures.map(c => ({ ...c, activityType: 'capture', activityLabel: c.type || 'note' })),
+              ...projects.map(p => ({ ...p, activityType: 'project', activityLabel: p.phase || 'project' })),
+              ...experiments.map(e => ({ ...e, activityType: 'experiment', activityLabel: e.status }))
+            ]
+              .sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0))
+              .slice(0, 8)
+              .map((entry: any, i: number) => (
               <motion.div
-                key={entry.id}
+                key={`${entry.activityType}-${entry.id}`}
                 initial={{ opacity: 0, x: -10 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: 0.5 + i * 0.05 }}
                 className="flex items-start gap-3 p-3 rounded-lg hover:bg-muted/30 transition-colors"
               >
                 <div className={`w-2 h-2 rounded-full mt-1.5 ${
-                  entry.category === 'idea' ? 'bg-neon-cyan' :
-                  entry.category === 'insight' ? 'bg-neon-purple' :
-                  entry.category === 'problem' ? 'bg-neon-red' :
-                  entry.category === 'observation' ? 'bg-neon-amber' : 'bg-muted-foreground'
+                  entry.activityType === 'capture' ? 'bg-neon-cyan' :
+                  entry.activityType === 'project' ? 'bg-neon-purple' :
+                  entry.activityType === 'experiment' ? 'bg-neon-amber' : 'bg-muted-foreground'
                 }`} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm text-foreground truncate">{entry.content}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{entry.category} • {entry.createdAt.toLocaleDateString()}</p>
+                  <p className="text-sm text-foreground truncate">
+                    {entry.activityType === 'capture' ? entry.content :
+                     entry.activityType === 'project' ? `Project: ${entry.title}` :
+                     `Experiment: ${entry.title}`}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {entry.activityLabel} • {entry.createdAt ? new Date(entry.createdAt).toLocaleDateString() : ''}
+                  </p>
                 </div>
               </motion.div>
-            ))}
+            )))}
           </div>
         </motion.div>
       </div>

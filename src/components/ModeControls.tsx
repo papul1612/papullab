@@ -4,7 +4,7 @@ import { Eye, Brain, Volume2, VolumeX, X } from 'lucide-react';
 import { useAppMode } from '@/hooks/useAppMode';
 import { useLocation } from 'react-router-dom';
 
-const AMBIENT_URL = 'https://cdn.pixabay.com/audio/2024/11/28/audio_3710a38842.mp3';
+const AMBIENT_URL = 'https://ashamaluevmusic.com/wp-content/uploads/2020/06/AShamaluevMusic_-_Ambient_01.mp3';
 
 const ModeControls = () => {
   const { mode, setMode, ambientSound, setAmbientSound } = useAppMode();

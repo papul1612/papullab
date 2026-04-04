@@ -11,7 +11,7 @@ export interface Project {
   id: string;
   title: string;
   description: string;
-  status: 'idea' | 'building' | 'testing' | 'live';
+  status: 'idea' | 'building' | 'testing' | 'blocked' | 'live';
   linkedIdeas: string[];
   linkedExperiments: string[];
   createdAt: Date;
@@ -35,11 +35,14 @@ export interface CanvasNode {
   x: number;
   y: number;
   content: string;
-  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky';
+  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky' | 'image';
   connections: string[];
   color?: string;
   width?: number;
   height?: number;
+  imageData?: Blob;       // Compressed image as Blob
+  imageName?: string;     // Original file name
+  imageType?: string;     // MIME type (e.g., 'image/jpeg')
 }
 
 export const mockMindEntries: MindEntry[] = [

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FlaskConical, CheckCircle2, XCircle, Loader2, PauseCircle, Edit3, Trash2, Plus } from 'lucide-react';
+import { CheckCircle2, XCircle, Loader2, PauseCircle, Edit3, Trash2, Plus } from 'lucide-react';
 import { mockExperiments, type Experiment } from '@/lib/mockData';
+import { db } from '@/lib/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
 
@@ -13,32 +14,92 @@ const statusConfig = {
 };
 
 const Experiments = () => {
-  const [experiments, setExperiments] = useState<Experiment[]>(mockExperiments);
+  const [experiments, setExperiments] = useState<Experiment[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<Experiment | null>(null);
 
-  const handleDelete = (id: string) => {
-    setExperiments(experiments.filter((e) => e.id !== id));
+  // Load experiments from IndexedDB on mount
+  useEffect(() => {
+    const loadExperiments = async () => {
+      try {
+        const stored = await db.getAll('experiments');
+        // Convert from DB format (timestamps) to Experiment format (Date objects)
+        setExperiments(stored.map(e => ({
+          ...e,
+          createdAt: new Date(e.createdAt),
+        })));
+      } catch (err) {
+        console.error('Failed to load experiments:', err);
+        // Don't fallback to mock data - show empty state instead
+        setExperiments([]);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    loadExperiments();
+  }, []);
+
+  const handleDelete = async (id: string) => {
+    try {
+      await db.delete('experiments', id);
+      setExperiments(experiments.filter((e) => e.id !== id));
+    } catch (err) {
+      console.error('Failed to delete experiment:', err);
+    }
     setDeleteTarget(null);
   };
 
-  const handleEdit = (values: Record<string, string>) => {
+  const handleEdit = async (values: Record<string, string>) => {
     if (!editTarget) return;
-    setExperiments(experiments.map((e) => e.id === editTarget.id ? {
-      ...e, title: values.title, hypothesis: values.hypothesis, buildSummary: values.buildSummary,
-      result: values.result, decision: values.decision, status: values.status as Experiment['status'],
-    } : e));
+    const updatedExperiment: Experiment = {
+      ...editTarget,
+      title: values.title,
+      hypothesis: values.hypothesis,
+      buildSummary: values.buildSummary,
+      result: values.result,
+      decision: values.decision,
+      status: values.status as Experiment['status'],
+    };
+    try {
+      await db.put('experiments', {
+        ...updatedExperiment,
+        createdAt: updatedExperiment.createdAt.getTime(),
+      });
+      setExperiments(experiments.map((e) => e.id === editTarget.id ? updatedExperiment : e));
+    } catch (err) {
+      console.error('Failed to update experiment:', err);
+    }
     setEditTarget(null);
   };
 
-  const handleAdd = () => {
+  const handleAdd = async () => {
     const newExp: Experiment = {
       id: `e${Date.now()}`, title: 'New Experiment', hypothesis: 'Your hypothesis...', buildSummary: '',
       result: '', decision: '', status: 'active', projectId: '', createdAt: new Date(),
     };
-    setExperiments([newExp, ...experiments]);
-    setEditTarget(newExp);
+    try {
+      await db.put('experiments', {
+        ...newExp,
+        createdAt: newExp.createdAt.getTime(),
+      });
+      setExperiments([newExp, ...experiments]);
+      setEditTarget(newExp);
+    } catch (err) {
+      console.error('Failed to add experiment:', err);
+    }
   };
+
+  if (isLoading) {
+    return (
+      <div className="max-w-4xl mx-auto flex items-center justify-center min-h-[400px]">
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          <span>Loading experiments...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-4xl mx-auto">
