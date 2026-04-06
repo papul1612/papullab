@@ -98,58 +98,136 @@ export default function SystemBoot({ onComplete }: SystemBootProps) {
     return 'Back in action'; // For late night workers
   };
 
-  // Get formatted Indian time
-  const getIndianTime = () => {
-    const now = new Date();
-    const istTime = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
-    return istTime.toLocaleTimeString('en-IN', { 
-      hour: '2-digit', 
-      minute: '2-digit',
-      hour12: false,
-      timeZone: 'Asia/Kolkata'
-    });
-  };
+
+
+  // Preload voices when component mounts (Chrome workaround)
+  const [voicesLoaded, setVoicesLoaded] = useState<SpeechSynthesisVoice[]>([]);
+  const [audioEnabled, setAudioEnabled] = useState(false);
+  
+  // Handle user interaction to enable audio (required for Chrome autoplay policy)
+  useEffect(() => {
+    const enableAudio = () => {
+      if (!audioEnabled) {
+        setAudioEnabled(true);
+        // Preload voices after user interaction
+        const loadVoices = () => {
+          const voices = window.speechSynthesis.getVoices();
+          if (voices.length > 0) {
+            setVoicesLoaded(voices);
+          }
+        };
+        loadVoices();
+        window.speechSynthesis.getVoices(); // Trigger Chrome voice loading
+        setTimeout(loadVoices, 500); // Ensure voices are loaded
+      }
+    };
+    
+    // Listen for any user interaction
+    window.addEventListener('click', enableAudio, { once: true });
+    window.addEventListener('keydown', enableAudio, { once: true });
+    
+    // Also pre-load on mount (may work if not first load)
+    const loadVoices = () => {
+      const voices = window.speechSynthesis.getVoices();
+      if (voices.length > 0) {
+        setVoicesLoaded(voices);
+        setAudioEnabled(true);
+      }
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+    
+    return () => {
+      window.removeEventListener('voiceschanged', loadVoices);
+    };
+  }, [audioEnabled]);
 
   const speakGreeting = () => {
     if (!('speechSynthesis' in window)) return;
     
-    // Cancel any previous speech
     window.speechSynthesis.cancel();
     
     const timeGreeting = getTimeGreeting();
     const text = `${timeGreeting}, sir. Systems online.`;
     
     const utterance = new SpeechSynthesisUtterance(text);
-  
-    const setVoice = () => {
-      const voices = window.speechSynthesis.getVoices();
-      
-      // Jarvis-style: Male British voice (Daniel, Google UK Male, Microsoft David)
-      const jarvisVoice = 
-        voices.find(v => v.name.includes('Google UK English Male')) ||
-        voices.find(v => v.name.includes('Daniel')) ||
-        voices.find(v => v.name.includes('David')) ||
-        voices.find(v => v.name.includes('Microsoft David')) ||
-        voices.find(v => v.name.includes('Male') && v.name.includes('English')) ||
-        voices[0]; // Default to first voice (usually male)
-
-      if (jarvisVoice) {
-        utterance.voice = jarvisVoice;
+    utterance.rate = 0.85;
+    utterance.pitch = 0.9;
+    utterance.volume = 1.0;
+    
+    // Try to find a good voice from preloaded voices
+    const voices = voicesLoaded.length > 0 
+      ? voicesLoaded 
+      : window.speechSynthesis.getVoices();
+    
+    // Priority order for Jarvis-like male voice
+    const preferredNames = [
+      'Google UK English Male',
+      'Google UK English',
+      'Daniel',
+      'Microsoft David',
+      'David',
+      'Microsoft Zira Desktop',
+      'Samantha',
+      'English United Kingdom',
+    ];
+    
+    let selectedVoice = null;
+    
+    // Try preferred voices
+    for (const name of preferredNames) {
+      const found = voices.find(v => v.name.includes(name));
+      if (found) {
+        selectedVoice = found;
+        break;
       }
-
-      // --- JARVIS TUNING ---
-      utterance.rate = 0.9;   // Slower, deliberate, authoritative
-      utterance.pitch = 0.95; // Lower, more mature AI tone
-      utterance.volume = 1.0;
+    }
+    
+    // Fallback: any English male voice
+    if (!selectedVoice) {
+      selectedVoice = voices.find(v => 
+        v.lang.startsWith('en') && v.name.toLowerCase().includes('male')
+      );
+    }
+    
+    // Fallback: any English voice
+    if (!selectedVoice) {
+      selectedVoice = voices.find(v => v.lang.startsWith('en'));
+    }
+    
+    // Final fallback: any available voice
+    if (!selectedVoice && voices.length > 0) {
+      selectedVoice = voices[0];
+    }
+    
+    if (selectedVoice) {
+      utterance.voice = selectedVoice;
+    }
+    
+    // Handle errors and autoplay policy
+    try {
+      // Check if we need user interaction for audio
+      const playSpeech = () => {
+        window.speechSynthesis.speak(utterance);
+      };
       
-      window.speechSynthesis.speak(utterance);
-    };
-
-    // Chrome/Edge fix: voices are loaded asynchronously
-    if (window.speechSynthesis.getVoices().length === 0) {
-      window.speechSynthesis.onvoiceschanged = setVoice;
-    } else {
-      setVoice();
+      // In Chrome, we might need to resume AudioContext or handle autoplay
+      // Try playing immediately first
+      playSpeech();
+      
+      // If it didn't work (Chrome autoplay blocked), try again after short delay
+      if (!window.speechSynthesis.speaking) {
+        setTimeout(playSpeech, 100);
+      }
+    } catch (e) {
+      // Fallback: try again with a fresh utterance
+      setTimeout(() => {
+        const retryUtterance = new SpeechSynthesisUtterance(text);
+        retryUtterance.rate = 0.85;
+        retryUtterance.pitch = 0.9;
+        if (selectedVoice) retryUtterance.voice = selectedVoice;
+        window.speechSynthesis.speak(retryUtterance);
+      }, 500);
     }
   };
   // Control the flow of the entire Stark Boot Protocol

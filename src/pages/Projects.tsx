@@ -15,24 +15,40 @@ const TextReveal = ({ text, maxLines = 6 }: { text: string; maxLines?: number })
   }, [text, maxLines]);
   
   useEffect(() => {
-    // Reset and start reveal
     setDisplayText('');
     setIsRevealed(false);
-    
+  
     const fullText = truncatedText();
     let currentIndex = 0;
-    
-    const revealInterval = setInterval(() => {
+  
+    const type = () => {
       if (currentIndex <= fullText.length) {
         setDisplayText(fullText.slice(0, currentIndex));
-        currentIndex += Math.ceil(fullText.length / 30); // Speed of reveal
+  
+        const currentChar = fullText[currentIndex];
+  
+        // 🧠 Dynamic speed logic
+        let delay = 15; // base speed
+  
+        if (currentChar === '.' || currentChar === '\n') {
+          delay = 120; // pause at sentences / line breaks
+        } else if (currentChar === ',' || currentChar === ':') {
+          delay = 60; // small pause
+        } else if (currentChar === ' ') {
+          delay = 20;
+        } else if (Math.random() < 0.1) {
+          delay = 40; // random human-like variation
+        }
+  
+        currentIndex += 1;
+  
+        setTimeout(type, delay);
       } else {
         setIsRevealed(true);
-        clearInterval(revealInterval);
       }
-    }, 30);
-    
-    return () => clearInterval(revealInterval);
+    };
+  
+    type();
   }, [text, truncatedText]);
   
   return (
@@ -539,7 +555,7 @@ const Projects = () => {
                 transition={{ duration: 0.4, delay: 0.1 }}
                 className="block"
               >
-                <TextReveal text={hoveredProject.project.description} />
+                <TextReveal text={hoveredProject.project.description} maxLines={20}/>
               </motion.span>
             </div>
           </motion.div>
@@ -795,4 +811,4 @@ const Projects = () => {
   );
 };
 
-export default Projects;
+export default Projects;
