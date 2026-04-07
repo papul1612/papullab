@@ -20,25 +20,23 @@ const TextReveal = ({ text, maxLines = 6 }: { text: string; maxLines?: number })
   
     const fullText = truncatedText();
     let currentIndex = 0;
+    let isCancelled = false;
   
     const type = () => {
+      if (isCancelled) return;
+  
       if (currentIndex <= fullText.length) {
         setDisplayText(fullText.slice(0, currentIndex));
   
         const currentChar = fullText[currentIndex];
   
-        // 🧠 Dynamic speed logic
-        let delay = 15; // base speed
+        // 🧠 Dynamic speed
+        let delay = 15;
   
-        if (currentChar === '.' || currentChar === '\n') {
-          delay = 120; // pause at sentences / line breaks
-        } else if (currentChar === ',' || currentChar === ':') {
-          delay = 60; // small pause
-        } else if (currentChar === ' ') {
-          delay = 20;
-        } else if (Math.random() < 0.1) {
-          delay = 40; // random human-like variation
-        }
+        if (currentChar === '.' || currentChar === '\n') delay = 120;
+        else if (currentChar === ',' || currentChar === ':') delay = 60;
+        else if (currentChar === ' ') delay = 20;
+        else if (Math.random() < 0.1) delay = 40;
   
         currentIndex += 1;
   
@@ -49,6 +47,10 @@ const TextReveal = ({ text, maxLines = 6 }: { text: string; maxLines?: number })
     };
   
     type();
+  
+    return () => {
+      isCancelled = true; 
+    };
   }, [text, truncatedText]);
   
   return (
@@ -257,8 +259,15 @@ const Projects = () => {
 
         // Map DB status and phase to UI status for projects
         const mappedProjects = storedProjects.map(p => {
-          const key = `${p.status}_${p.phase || 'idea'}`;
-          const uiStatus = dbToUiStatus[key] || 'idea';
+          let uiStatus: string;
+          
+          // Handle completed status - it means the project is 'live' regardless of phase
+          if (p.status === 'completed') {
+            uiStatus = 'live';
+          } else {
+            const key = `${p.status}_${p.phase || 'idea'}`;
+            uiStatus = dbToUiStatus[key] || 'idea';
+          }
           
           // Get idea and experiment details from loaded data
           const ideaDetails = mappedCaptures.filter(idea => p.linkedIdeas?.includes(idea.id));
@@ -555,7 +564,11 @@ const Projects = () => {
                 transition={{ duration: 0.4, delay: 0.1 }}
                 className="block"
               >
-                <TextReveal text={hoveredProject.project.description} maxLines={20}/>
+                <TextReveal 
+                  key={hoveredProject.project.id} 
+                  text={hoveredProject.project.description} 
+                  maxLines={20} 
+                />
               </motion.span>
             </div>
           </motion.div>
