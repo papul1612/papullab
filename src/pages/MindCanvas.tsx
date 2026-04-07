@@ -15,6 +15,7 @@ const STICKY_HEIGHT = 176;
 interface CanvasBoard {
   id: string;
   title: string;
+  order: number;
   nodes: CanvasNode[];
   zoom: number;
   pan: { x: number; y: number };
@@ -32,6 +33,7 @@ function createBoard(title: string, options: Partial<CanvasBoard> = {}): CanvasB
   return {
     id: options.id || generateId('board-'),
     title,
+    order: options.order ?? 0,
     nodes: options.nodes || [],
     zoom: options.zoom ?? DEFAULT_ZOOM,
     pan: options.pan ?? DEFAULT_PAN,
@@ -48,8 +50,11 @@ async function loadState(): Promise<CanvasState> {
     console.log('[MindCanvas] Loaded from DB:', { boardCount: dbBoards.length, nodeCount: dbNodes.length });
     
     if (dbBoards.length > 0) {
+      // Sort boards by order field
+      const sortedBoards = [...dbBoards].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      
       // Map DB nodes to boards
-      const boards = dbBoards.map(board => {
+      const boards = sortedBoards.map(board => {
         const boardNodes = dbNodes
           .filter(n => n.boardId === board.id)
           .map(n => ({
@@ -69,6 +74,7 @@ async function loadState(): Promise<CanvasState> {
         
         return createBoard(board.title, {
           id: board.id,
+          order: board.order ?? 0,
           nodes: boardNodes,
           zoom: board.zoom,
           pan: { x: board.panX, y: board.panY },
@@ -102,9 +108,10 @@ async function loadState(): Promise<CanvasState> {
 async function saveToDb(boards: CanvasBoard[], activeBoardId: string, currentNodes: CanvasNode[]) {
   const now = Date.now();
   
-  const boardDBs: CanvasBoardDB[] = boards.map(board => ({
+  const boardDBs: CanvasBoardDB[] = boards.map((board, index) => ({
     id: board.id,
     title: board.title,
+    order: index,
     zoom: board.zoom,
     panX: board.pan.x,
     panY: board.pan.y,
@@ -372,7 +379,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     const board = boards.find(b => b.id === boardId);
     if (!board) return;
 
-    // Clean up blob URLs from all nodes in this board
+    // Clean up blob URLs for all nodes being deleted
     board.nodes.forEach(node => {
       if (node.imageData) {
         const url = db.getImageURL(node.imageData);
@@ -408,12 +415,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
 
   // Clear board handler - remove all nodes but keep the board
   const handleClearBoard = useCallback((boardId: string) => {
-    setBoards(prev => prev.map(b => 
-      b.id === boardId ? { ...b, nodes: [] } : b
-    ));
-    if (boardId === activeBoardId) {
-      // Clean up blob URLs from current nodes
-      nodes.forEach(node => {
+    const board = boards.find(b => b.id === boardId);
+    if (board) {
+      // Clean up blob URLs
+      board.nodes.forEach(node => {
         if (node.imageData) {
           const url = db.getImageURL(node.imageData);
           if (url?.startsWith('blob:')) {
@@ -421,10 +426,17 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           }
         }
       });
+    }
+    
+    // Update boards state - the useEffect will handle persistence
+    setBoards(prev => prev.map(b => 
+      b.id === boardId ? { ...b, nodes: [], updatedAt: Date.now() } : b
+    ));
+    if (boardId === activeBoardId) {
       setNodes([]);
     }
     setClearBoardTarget(null);
-  }, [activeBoardId, nodes]);
+  }, [activeBoardId, boards]);
 
   // Board drag and drop reordering
   const handleDragStart = useCallback((boardId: string, e: React.DragEvent) => {
@@ -609,15 +621,30 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   }, [nodes]);
 
   const handleDeleteNode = (id: string) => {
-    // Clean up blob URL to prevent memory leak
-    const node = nodes.find(n => n.id === id);
-    if (node?.imageData) {
-      const url = db.getImageURL(node.imageData);
-      if (url?.startsWith('blob:')) {
-        URL.revokeObjectURL(url);
+    // Use functional updates to avoid stale closure issues
+    setNodes(currentNodes => {
+      const node = currentNodes.find(n => n.id === id);
+      if (node?.imageData) {
+        const url = db.getImageURL(node.imageData);
+        if (url?.startsWith('blob:')) {
+          URL.revokeObjectURL(url);
+        }
       }
-    }
-    setNodes(prev => prev.filter(n => n.id !== id).map(n => ({ ...n, connections: n.connections.filter(c => c !== id) })));
+      
+      const filteredNodes = currentNodes
+        .filter(n => n.id !== id)
+        .map(n => ({ ...n, connections: n.connections.filter(c => c !== id) }));
+      
+      // Update boards state to reflect the deletion
+      setBoards(prev => prev.map(board => 
+        board.id === activeBoardId 
+          ? { ...board, nodes: filteredNodes, updatedAt: Date.now() }
+          : board
+      ));
+      
+      return filteredNodes;
+    });
+    
     setDeleteTarget(null);
     setSelectedNode(null);
   };
@@ -630,9 +657,24 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
 
   const handleInlineEditSave = (nodeId: string) => {
     if (inlineEditText.trim()) {
+      // Update both states for persistence
       setNodes(prev => prev.map(n => n.id === nodeId ? { ...n, content: inlineEditText } : n));
+      setBoards(prev => prev.map(board => 
+        board.id === activeBoardId 
+          ? { ...board, nodes: board.nodes.map(n => n.id === nodeId ? { ...n, content: inlineEditText } : n), updatedAt: Date.now() }
+          : board
+      ));
     } else {
-      setNodes(prev => prev.filter(n => n.id !== nodeId));
+      // Deletion when node content is cleared - use functional update to avoid stale closure
+      setNodes(currentNodes => {
+        const filteredNodes = currentNodes.filter(n => n.id !== nodeId);
+        setBoards(prev => prev.map(board => 
+          board.id === activeBoardId 
+            ? { ...board, nodes: filteredNodes, updatedAt: Date.now() }
+            : board
+        ));
+        return filteredNodes;
+      });
     }
     setInlineEditId(null);
   };

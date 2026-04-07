@@ -15,6 +15,7 @@ export interface DBSchema {
 export interface CanvasBoardDB {
   id: string;
   title: string;
+  order: number;
   zoom: number;
   panX: number;
   panY: number;
@@ -251,8 +252,41 @@ class DB {
 
   // Bulk operations for canvas data
   async saveCanvasData(boards: CanvasBoardDB[], nodes: CanvasNodeDB[]): Promise<void> {
-    await this.putMany('boards', boards);
-    await this.putMany('nodes', nodes);
+    const db = await this.init();
+    
+    // Get existing boards and nodes to determine what needs to be deleted
+    const [existingBoards, existingNodes] = await Promise.all([
+      this.getAll('boards'),
+      this.getAll('nodes')
+    ]);
+    
+    const newBoardIds = new Set(boards.map(b => b.id));
+    const newNodeIds = new Set(nodes.map(n => n.id));
+    
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['boards', 'nodes'], 'readwrite');
+      
+      // Put/upsert all boards
+      const boardStore = tx.objectStore('boards');
+      boards.forEach(board => boardStore.put(board));
+      
+      // Delete boards that are no longer in the list
+      existingBoards
+        .filter(b => !newBoardIds.has(b.id))
+        .forEach(b => boardStore.delete(b.id));
+      
+      // Put/upsert all nodes
+      const nodeStore = tx.objectStore('nodes');
+      nodes.forEach(node => nodeStore.put(node));
+      
+      // Delete nodes that are no longer in the list
+      existingNodes
+        .filter(n => !newNodeIds.has(n.id))
+        .forEach(n => nodeStore.delete(n.id));
+      
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
   }
 
   // Image compression and storage
