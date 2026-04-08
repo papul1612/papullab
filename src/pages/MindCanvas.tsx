@@ -1,9 +1,9 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, GripVertical, Ban } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, GripVertical, Ban, RotateCw, TypeInput, Palette } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
-import { db, generateId, type CanvasBoardDB, type CanvasNodeDB } from '@/lib/db';
+import { db, generateId, type CanvasBoardDB, type CanvasNodeDB, type CanvasLinkDB } from '@/lib/db';
 
 const DEFAULT_ZOOM = 0.85;
 const DEFAULT_PAN = { x: 0, y: 0 };
@@ -17,6 +17,7 @@ interface CanvasBoard {
   title: string;
   order: number;
   nodes: CanvasNode[];
+  links: CanvasLinkDB[];
   zoom: number;
   pan: { x: number; y: number };
   createdAt: number;
@@ -35,6 +36,7 @@ function createBoard(title: string, options: Partial<CanvasBoard> = {}): CanvasB
     title,
     order: options.order ?? 0,
     nodes: options.nodes || [],
+    links: options.links || [],
     zoom: options.zoom ?? DEFAULT_ZOOM,
     pan: options.pan ?? DEFAULT_PAN,
     createdAt: options.createdAt ?? now,
@@ -76,6 +78,7 @@ async function loadState(): Promise<CanvasState> {
           id: board.id,
           order: board.order ?? 0,
           nodes: boardNodes,
+          links: board.links || [],
           zoom: board.zoom,
           pan: { x: board.panX, y: board.panY },
           createdAt: board.createdAt,
@@ -115,6 +118,7 @@ async function saveToDb(boards: CanvasBoard[], activeBoardId: string, currentNod
     zoom: board.zoom,
     panX: board.pan.x,
     panY: board.pan.y,
+    links: board.links || [],
     createdAt: board.createdAt,
     updatedAt: now,
   }));
@@ -224,6 +228,18 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const [draggingBoardId, setDraggingBoardId] = useState<string | null>(null);
   const [deleteBoardTarget, setDeleteBoardTarget] = useState<string | null>(null);
   const [clearBoardTarget, setClearBoardTarget] = useState<string | null>(null);
+  const [colorPickerTarget, setColorPickerTarget] = useState<string | null>(null);
+
+  // Link label state
+  const [linkLabels, setLinkLabels] = useState<CanvasLinkDB[]>(activeBoard.links || []);
+  const [selectedLinkLabel, setSelectedLinkLabel] = useState<string | null>(null);
+  const [editingLinkLabel, setEditingLinkLabel] = useState<string | null>(null);
+  const [linkLabelText, setLinkLabelText] = useState('');
+  const [draggingLabel, setDraggingLabel] = useState<string | null>(null);
+  const [rotatingLabel, setRotatingLabel] = useState<string | null>(null);
+  const [hoveredArrow, setHoveredArrow] = useState<string | null>(null);
+  const labelDragStart = useRef({ x: 0, y: 0, labelX: 0, labelY: 0, rotation: 0 });
+  const rotateStart = useRef({ x: 0, y: 0, rotation: 0 });
 
   const screenToCanvas = useCallback((cx: number, cy: number) => {
     const r = containerRef.current?.getBoundingClientRect();
@@ -234,10 +250,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   // Persist to IndexedDB on changes
   useEffect(() => {
     const updatedBoards = boards.map(board => 
-      board.id === activeBoardId ? { ...board, nodes, zoom, pan, updatedAt: Date.now() } : board
+      board.id === activeBoardId ? { ...board, nodes, links: linkLabels, zoom, pan, updatedAt: Date.now() } : board
     );
     saveToDb(updatedBoards, activeBoardId, nodes).catch(console.error);
-  }, [boards, activeBoardId, nodes, zoom, pan]);
+  }, [boards, activeBoardId, nodes, zoom, pan, linkLabels]);
 
   const persistActiveBoard = useCallback(() => (
     boards.map(board => board.id === activeBoardId ? { ...board, nodes, zoom, pan } : board)
@@ -247,9 +263,12 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     setIsPanning(false);
     setDraggingNode(null);
     setSelectedNode(null);
+    setSelectedLinkLabel(null);
+    setEditingLinkLabel(null);
     setConnectingFrom(null);
     setInlineEditId(null);
     setResizing(null);
+    setHoveredArrow(null);
   }, []);
 
   // Image handling functions - compress and store as Blob
@@ -513,6 +532,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       // Select/drag
       setDraggingNode(nodeId);
       setSelectedNode(nodeId);
+      setSelectedLinkLabel(null); // Clear link label selection when selecting a node
+      setEditingLinkLabel(null);
       dragStart.current = { x, y };
       const node = nodes.find(n => n.id === nodeId);
       if (node) nodeStart.current = { x: node.x, y: node.y };
@@ -572,6 +593,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     // Select tool: pan
     setIsPanning(true);
     setSelectedNode(null);
+    setSelectedLinkLabel(null); // Clear link label selection when panning
+    setEditingLinkLabel(null);
     lastPos.current = { x, y };
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   }, [activeTool, screenToCanvas, connectingFrom, nodes]);
@@ -596,18 +619,36 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setNodes(prev => prev.map(n => n.id === resizing ? { ...n, width: newWidth, height: newHeight } : n));
       return;
     }
+
+    // Handle label dragging
+    if (draggingLabel) {
+      const dx = (x - labelDragStart.current.x) / zoom;
+      const dy = (y - labelDragStart.current.y) / zoom;
+      setLinkLabels(prev => prev.map(l => l.id === draggingLabel ? { ...l, labelX: labelDragStart.current.labelX + dx, labelY: labelDragStart.current.labelY + dy } : l));
+      return;
+    }
+
+    // Handle label rotating - simple horizontal drag to rotate
+    if (rotatingLabel) {
+      const dx = (x - rotateStart.current.x) / zoom;
+      const newRotation = ((rotateStart.current.rotation + dx * 0.5) % 360 + 360) % 360;
+      setLinkLabels(prev => prev.map(l => l.id === rotatingLabel ? { ...l, rotation: newRotation } : l));
+      return;
+    }
     
     if (!isPanning) return;
     const dx = x - lastPos.current.x;
     const dy = y - lastPos.current.y;
     setPan(prev => ({ x: prev.x + dx, y: prev.y + dy }));
     lastPos.current = { x, y };
-  }, [isPanning, draggingNode, zoom, resizing]);
+  }, [isPanning, draggingNode, zoom, resizing, draggingLabel, rotatingLabel, linkLabels, pan]);
 
   const handlePointerUp = useCallback(() => {
     setIsPanning(false);
     setDraggingNode(null);
     setResizing(null);
+    setDraggingLabel(null);
+    setRotatingLabel(null);
   }, []);
 
   const handleNodeDoubleClick = useCallback((e: React.MouseEvent, nodeId: string) => {
@@ -644,9 +685,13 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       
       return filteredNodes;
     });
+
+    // Also remove orphaned link labels that reference this node
+    setLinkLabels(prev => prev.filter(l => l.fromNode !== id && l.toNode !== id));
     
     setDeleteTarget(null);
     setSelectedNode(null);
+    setSelectedLinkLabel(null);
   };
 
   const handleSaveEdit = () => {
@@ -681,6 +726,81 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
 
   const handleUnlinkEdge = (fromId: string, toId: string) => {
     setNodes(prev => prev.map(n => n.id === fromId ? { ...n, connections: n.connections.filter(c => c !== toId) } : n));
+    // Also remove orphaned labels for this connection
+    setLinkLabels(prev => prev.filter(l => !((l.fromNode === fromId && l.toNode === toId) || (l.fromNode === toId && l.toNode === fromId))));
+  };
+
+  // Link label handlers
+  const addLinkLabel = (fromId: string, toId: string, midX: number, midY: number) => {
+    const newLabel: CanvasLinkDB = {
+      id: generateId('label-'),
+      fromNode: fromId,
+      toNode: toId,
+      label: 'Label',
+      labelX: midX,
+      labelY: midY,
+      rotation: 0,
+      fontSize: 14,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    setLinkLabels(prev => [...prev, newLabel]);
+    setSelectedLinkLabel(newLabel.id);
+    setEditingLinkLabel(newLabel.id);
+    setLinkLabelText('Label');
+  };
+
+  const updateLinkLabel = (labelId: string, updates: Partial<CanvasLinkDB>) => {
+    setLinkLabels(prev => prev.map(l => l.id === labelId ? { ...l, ...updates, updatedAt: Date.now() } : l));
+  };
+
+  const deleteLinkLabel = (labelId: string) => {
+    setLinkLabels(prev => prev.filter(l => l.id !== labelId));
+    setSelectedLinkLabel(null);
+  };
+
+  const handleLabelPointerDown = (e: React.PointerEvent, labelId: string) => {
+    e.stopPropagation();
+    const label = linkLabels.find(l => l.id === labelId);
+    if (!label) return;
+    
+    setDraggingLabel(labelId);
+    setSelectedLinkLabel(labelId);
+    setSelectedNode(null); // Deselect node when selecting label
+    labelDragStart.current = { x: e.clientX, y: e.clientY, labelX: label.labelX, labelY: label.labelY };
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+
+  // Handle rotating via keyboard when label is selected
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!selectedLinkLabel) return;
+      
+      // Ignore if typing in input
+      if (editingLinkLabel) return;
+      
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setLinkLabels(prev => prev.map(l => l.id === selectedLinkLabel ? { ...l, rotation: (l.rotation - 15 + 360) % 360 } : l));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setLinkLabels(prev => prev.map(l => l.id === selectedLinkLabel ? { ...l, rotation: (l.rotation + 15) % 360 } : l));
+      }
+    };
+    
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedLinkLabel, editingLinkLabel]);
+
+  const handleRotatePointerDown = (e: React.PointerEvent, labelId: string) => {
+    e.stopPropagation();
+    const label = linkLabels.find(l => l.id === labelId);
+    if (!label) return;
+    
+    setRotatingLabel(labelId);
+    setSelectedLinkLabel(labelId);
+    rotateStart.current = { x: e.clientX, y: e.clientY, rotation: label.rotation };
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   };
 
   const curvePath = (a: { x: number; y: number }, b: { x: number; y: number }) => {
@@ -921,6 +1041,25 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       style={{ pointerEvents: activeTool === 'unlink' ? 'stroke' : 'none', cursor: 'pointer' }}
                       onClick={(e) => { e.stopPropagation(); handleUnlinkEdge(node.id, cid); }}
                     />
+
+                    {/* Clickable area for adding label - double click to add label */}
+                    <path 
+                      d={curvePath(from, to)}
+                      stroke={hoveredArrow === `${node.id}-${cid}` ? 'hsl(185,100%,50%,0.25)' : 'hsl(185,100%,50%,0.06)'}
+                      strokeWidth={24} 
+                      fill="none"
+                      style={{ 
+                        cursor: 'pointer', 
+                        pointerEvents: activeTool === 'select' ? 'stroke' : 'none',
+                        transition: 'stroke 0.15s',
+                      }}
+                      onMouseEnter={() => setHoveredArrow(`${node.id}-${cid}`)}
+                      onMouseLeave={() => setHoveredArrow(null)}
+                      onDoubleClick={(e) => { 
+                        e.stopPropagation(); 
+                        addLinkLabel(node.id, cid, (from.x + to.x) / 2, (from.y + to.y) / 2); 
+                      }}
+                    />
                     
                     {/* Unlink indicator on hover */}
                     {activeTool === 'unlink' && (
@@ -947,6 +1086,115 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           </g>
         </svg>
 
+        {/* Link Labels */}
+        <div style={{ transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom})`, transformOrigin: '0 0', position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' }}>
+          {linkLabels.map(label => {
+            const isSelected = selectedLinkLabel === label.id;
+            const isEditing = editingLinkLabel === label.id;
+            const fromNode = nodes.find(n => n.id === label.fromNode);
+            const toNode = nodes.find(n => n.id === label.toNode);
+            if (!fromNode || !toNode) return null;
+            
+            const fromCenter = getCenter(fromNode);
+            const toCenter = getCenter(toNode);
+            const from = getEdgePoint(fromNode, toCenter);
+            const to = getEdgePoint(toNode, fromCenter);
+            
+            // Update label position to stay on the curve if nodes move
+            const midX = (from.x + to.x) / 2;
+            const midY = (from.y + to.y) / 2;
+            
+            return (
+              <div
+                key={label.id}
+                className={`absolute select-none ${isSelected ? 'z-30' : 'z-10'}`}
+                style={{
+                  left: label.labelX,
+                  top: label.labelY,
+                  transform: `translate(-50%, -50%) rotate(${label.rotation}deg)`,
+                  pointerEvents: 'auto',
+                  cursor: draggingLabel === label.id ? 'grabbing' : 'grab',
+                }}
+                onPointerDown={(e) => handleLabelPointerDown(e, label.id)}
+              >
+                {/* Label background */}
+                <div 
+                  className={`px-2 py-1 rounded-md backdrop-blur-sm transition-all ${isSelected ? 'shadow-lg' : ''}`}
+                  style={{
+                    background: 'rgba(0,0,0,0.6)',
+                    border: isSelected ? '1px solid hsl(185,100%,50%,0.6)' : '1px solid hsl(185,100%,50%,0.2)',
+                    fontSize: label.fontSize,
+                    color: 'hsl(185,100%,70%)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {isEditing ? (
+                    <input
+                      autoFocus
+                      value={linkLabelText}
+                      onChange={(e) => setLinkLabelText(e.target.value)}
+                      onBlur={() => {
+                        updateLinkLabel(label.id, { label: linkLabelText });
+                        setEditingLinkLabel(null);
+                      }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { updateLinkLabel(label.id, { label: linkLabelText }); setEditingLinkLabel(null); } if (e.key === 'Escape') setEditingLinkLabel(null); }}
+                      className="bg-transparent border-none outline-none text-center w-20"
+                      style={{ fontSize: label.fontSize }}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  ) : (
+                    <span 
+                      onDoubleClick={(e) => { e.stopPropagation(); setEditingLinkLabel(label.id); setLinkLabelText(label.label); }}
+                    >
+                      {label.label}
+                    </span>
+                  )}
+                </div>
+
+                {/* Controls when selected */}
+                {isSelected && (
+                  <>
+                    {/* Rotate handle - drag horizontally to rotate */}
+                    <div
+                      className="absolute -top-8 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing hover:bg-primary/40"
+                      style={{ background: 'rgba(0,0,0,0.7)', border: '2px solid hsl(185,100%,50%,0.6)' }}
+                      onPointerDown={(e) => handleRotatePointerDown(e, label.id)}
+                      title="Drag left/right to rotate or use ← → keys"
+                    >
+                      <RotateCw className="w-4 h-4 text-neon-cyan" />
+                    </div>
+                    
+                    {/* Font size controls */}
+                    <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 flex gap-1">
+                      <button
+                        className="w-5 h-5 rounded flex items-center justify-center hover:bg-primary/30"
+                        style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid hsl(185,100%,50%,0.3)' }}
+                        onPointerDown={(e) => { e.stopPropagation(); updateLinkLabel(label.id, { fontSize: Math.max(8, label.fontSize - 2) }); }}
+                      >
+                        <span className="text-[10px] text-neon-cyan">A-</span>
+                      </button>
+                      <button
+                        className="w-5 h-5 rounded flex items-center justify-center hover:bg-primary/30"
+                        style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid hsl(185,100%,50%,0.3)' }}
+                        onPointerDown={(e) => { e.stopPropagation(); updateLinkLabel(label.id, { fontSize: Math.min(36, label.fontSize + 2) }); }}
+                      >
+                        <span className="text-[10px] text-neon-cyan">A+</span>
+                      </button>
+                      <button
+                        className="w-5 h-5 rounded flex items-center justify-center hover:bg-destructive/30"
+                        style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid hsl(0,80%,50%,0.3)' }}
+                        onPointerDown={(e) => { e.stopPropagation(); deleteLinkLabel(label.id); }}
+                      >
+                        <Trash2 className="w-3 h-3 text-destructive" />
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
         {/* Nodes */}
         <div style={{ transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom})`, transformOrigin: '0 0', position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'visible' }}>
           {nodes.map(node => {
@@ -968,10 +1216,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                 onDoubleClick={(e) => handleNodeDoubleClick(e, node.id)}
               >
                 {isImage ? (
-                  <div className={`relative rounded-xl shadow-lg overflow-hidden ${sel ? 'ring-2 ring-primary/50' : ''}`}
+                  <div className={`relative shadow-lg overflow-hidden ${sel ? 'ring-2 ring-primary/50' : ''}`}
                     style={{
                       background: c.bg,
-                      border: `1px solid ${c.border}`,
+                      border: `2px solid ${c.border}`,
                       height: node.height || 300,
                       boxShadow: sel ? `0 0 30px ${c.glow}` : '0 8px 24px rgba(0,0,0,0.3)',
                     }}
@@ -980,8 +1228,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       <img 
                         src={db.getImageURL(node.imageData || node.image) || ''} 
                         alt={node.imageName || 'Image'} 
-                        className="w-full h-full object-cover"
-                        style={{ pointerEvents: 'none' }}
+                        className="w-full h-full"
+                        style={{ pointerEvents: 'none', objectFit: 'fill' }}
                         onError={(e) => {
                           // Fallback for legacy base64 images
                           if (node.image && node.image.startsWith('data:')) {
@@ -1042,7 +1290,6 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                           <p className="flex-1 overflow-hidden whitespace-pre-wrap break-words text-sm font-medium leading-relaxed" style={{ color: c.text }}>
                             {node.content || 'Double-click to edit'}
                           </p>
-                          <p className="mt-3 text-[10px] uppercase tracking-[0.22em] text-foreground/55">Sticky note</p>
                         </>
                       )}
                     </div>
@@ -1087,12 +1334,24 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                 {sel && !editing && (
                   <motion.div initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }}
                     className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 z-30">
+                    {sticky && (
+                      <>
+                        <button onPointerDown={(e) => { e.stopPropagation(); setColorPickerTarget(node.id); setStickyColorInput(node.color?.includes('rgba') ? node.color.match(/rgba?\([^)]+\)/)?.[0] || '' : ''); }}
+                          className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"
+                          title="Change color"
+                        >
+                          <Palette className="w-3 h-3" />
+                        </button>
+                        <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: node.content, name: node.content || 'Sticky Note', color: node.color, nodeId: node.id }); }}
+                          className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"
+                          title="View"
+                        >
+                          <Eye className="w-3 h-3" />
+                        </button>
+                      </>
+                    )}
                     {(isImage && (node.imageData || node.image)) && (
                       <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: db.getImageURL(node.imageData || node.image) || '', name: node.imageName || 'Image', isBlob: !!node.imageData }); }}
-                        className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Eye className="w-3 h-3" /></button>
-                    )}
-                    {sticky && (
-                      <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: node.content, name: node.content || 'Sticky Note', color: node.color, nodeId: node.id }); }}
                         className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Eye className="w-3 h-3" /></button>
                     )}
                     {!isImage && !sticky && (
@@ -1125,7 +1384,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
 
         {/* Help hint */}
         <div className="absolute top-2 left-2 text-[10px] text-muted-foreground/50 pointer-events-none">
-          {activeTool === 'select' && 'Drag background to pan • Drag nodes to move • Double-click to edit • Ctrl+V to paste image'}
+          {activeTool === 'select' && 'Drag background to pan • Drag nodes to move • Double-click to edit • Double-click arrow to add label • Ctrl+V to paste image'}
           {activeTool === 'add' && '✦ Click anywhere to place a node'}
           {activeTool === 'sticky' && '✦ Click anywhere to place a sticky note'}
           {activeTool === 'image' && '✦ Click to upload image or use Ctrl+V to paste'}
@@ -1181,6 +1440,94 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         title="Clear Board?" description="All nodes on this board will be permanently removed. The board will remain empty."
         confirmLabel="Clear"
         onConfirm={() => clearBoardTarget && handleClearBoard(clearBoardTarget)} />
+
+      {/* Sticky Note Color Picker */}
+      <AnimatePresence>
+        {colorPickerTarget && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm p-4"
+            onClick={() => setColorPickerTarget(null)}>
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
+              className="glass-panel-strong p-5 w-full max-w-sm neon-glow" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-semibold text-foreground neon-text">Choose Color</h3>
+                <button onClick={() => setColorPickerTarget(null)} className="text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
+              </div>
+              
+              {/* Color Chart Grid */}
+              <div className="grid grid-cols-5 gap-2 mb-4">
+                {/* Row 1 - Warm colors */}
+                {['rgba(255, 80, 80, 0.4)', 'rgba(255, 120, 80, 0.4)', 'rgba(255, 180, 80, 0.4)', 'rgba(255, 220, 80, 0.4)', 'rgba(255, 255, 100, 0.4)'].map((color) => (
+                  <button
+                    key={color}
+                    onClick={() => {
+                      const [r, g, b] = color.match(/\d+/g) || [255, 255, 255];
+                      setNodes(prev => prev.map(n => n.id === colorPickerTarget ? { ...n, color: `linear-gradient(180deg, rgba(${r},${g},${b},0.45), rgba(${r},${g},${b},0.2))` } : n));
+                      setColorPickerTarget(null);
+                    }}
+                    className="w-10 h-10 rounded-lg border-2 border-transparent hover:border-primary/70 hover:scale-110 transition-all shadow-md"
+                    style={{ background: color }}
+                  />
+                ))}
+                {/* Row 2 - Yellows & Greens */}
+                {['rgba(255, 240, 100, 0.4)', 'rgba(220, 255, 100, 0.4)', 'rgba(150, 255, 100, 0.4)', 'rgba(80, 220, 120, 0.4)', 'rgba(50, 200, 150, 0.4)'].map((color) => (
+                  <button
+                    key={color}
+                    onClick={() => {
+                      const [r, g, b] = color.match(/\d+/g) || [255, 255, 255];
+                      setNodes(prev => prev.map(n => n.id === colorPickerTarget ? { ...n, color: `linear-gradient(180deg, rgba(${r},${g},${b},0.45), rgba(${r},${g},${b},0.2))` } : n));
+                      setColorPickerTarget(null);
+                    }}
+                    className="w-10 h-10 rounded-lg border-2 border-transparent hover:border-primary/70 hover:scale-110 transition-all shadow-md"
+                    style={{ background: color }}
+                  />
+                ))}
+                {/* Row 3 - Greens & Cyans */}
+                {['rgba(80, 220, 180, 0.4)', 'rgba(80, 200, 220, 0.4)', 'rgba(80, 180, 255, 0.4)', 'rgba(100, 150, 255, 0.4)', 'rgba(140, 120, 255, 0.4)'].map((color) => (
+                  <button
+                    key={color}
+                    onClick={() => {
+                      const [r, g, b] = color.match(/\d+/g) || [255, 255, 255];
+                      setNodes(prev => prev.map(n => n.id === colorPickerTarget ? { ...n, color: `linear-gradient(180deg, rgba(${r},${g},${b},0.45), rgba(${r},${g},${b},0.2))` } : n));
+                      setColorPickerTarget(null);
+                    }}
+                    className="w-10 h-10 rounded-lg border-2 border-transparent hover:border-primary/70 hover:scale-110 transition-all shadow-md"
+                    style={{ background: color }}
+                  />
+                ))}
+                {/* Row 4 - Purples & Pinks */}
+                {['rgba(160, 100, 255, 0.4)', 'rgba(200, 100, 255, 0.4)', 'rgba(255, 100, 220, 0.4)', 'rgba(255, 100, 180, 0.4)', 'rgba(255, 100, 140, 0.4)'].map((color) => (
+                  <button
+                    key={color}
+                    onClick={() => {
+                      const [r, g, b] = color.match(/\d+/g) || [255, 255, 255];
+                      setNodes(prev => prev.map(n => n.id === colorPickerTarget ? { ...n, color: `linear-gradient(180deg, rgba(${r},${g},${b},0.45), rgba(${r},${g},${b},0.2))` } : n));
+                      setColorPickerTarget(null);
+                    }}
+                    className="w-10 h-10 rounded-lg border-2 border-transparent hover:border-primary/70 hover:scale-110 transition-all shadow-md"
+                    style={{ background: color }}
+                  />
+                ))}
+                {/* Row 5 - Neutrals */}
+                {['rgba(200, 200, 200, 0.4)', 'rgba(180, 180, 180, 0.4)', 'rgba(150, 150, 150, 0.4)', 'rgba(100, 100, 100, 0.4)', 'rgba(60, 60, 60, 0.4)'].map((color) => (
+                  <button
+                    key={color}
+                    onClick={() => {
+                      const [r, g, b] = color.match(/\d+/g) || [255, 255, 255];
+                      setNodes(prev => prev.map(n => n.id === colorPickerTarget ? { ...n, color: `linear-gradient(180deg, rgba(${r},${g},${b},0.45), rgba(${r},${g},${b},0.2))` } : n));
+                      setColorPickerTarget(null);
+                    }}
+                    className="w-10 h-10 rounded-lg border-2 border-transparent hover:border-primary/70 hover:scale-110 transition-all shadow-md"
+                    style={{ background: color }}
+                  />
+                ))}
+              </div>
+              
+              <p className="text-[10px] text-muted-foreground text-center">Click a color to apply</p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Full view modal for images and sticky notes */}
       <AnimatePresence>
