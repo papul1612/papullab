@@ -78,8 +78,8 @@ const TextReveal = ({ text, maxLines = 6 }: { text: string; maxLines?: number })
   );
 };
 import { motion, AnimatePresence } from 'framer-motion';
-import { FolderKanban, GripVertical, Plus, FlaskConical, Lightbulb, Edit3, Trash2, Loader2, Link2, X, ArrowRight, Search } from 'lucide-react';
-import { type Project, type MindEntry, type Experiment } from '@/lib/mockData';
+import { FolderKanban, GripVertical, Plus, FlaskConical, Lightbulb, Edit3, Trash2, Loader2, Link2, X, ArrowRight, Search, Target, Check, PlusCircle } from 'lucide-react';
+import { type Project, type MindEntry, type Experiment, type ProjectGoal } from '@/lib/mockData';
 import { db } from '@/lib/db';
 import { useAppMode } from '@/hooks/useAppMode';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -124,8 +124,8 @@ interface ProjectWithLinks extends Project {
   experimentDetails?: Experiment[];
 }
 
-const ProjectCard = ({ project, onClick, onEdit, onDelete, isFocused, isBlurred, setDraggingId, onDragEnd, onHover, onUnhover }: {
-  project: Project; onClick: () => void; onEdit: () => void; onDelete: () => void; isFocused: boolean; isBlurred: boolean; setDraggingId: (id: string | null) => void; onDragEnd: (projectId: string, status: string) => void; onHover?: (project: Project, e: React.MouseEvent) => void; onUnhover?: () => void;
+const ProjectCard = ({ project, onClick, onEdit, onDelete, isFocused, isBlurred, setDraggingId, onDragEnd, onHover, onUnhover, onToggleGoal }: {
+  project: Project; onClick: () => void; onEdit: () => void; onDelete: () => void; isFocused: boolean; isBlurred: boolean; setDraggingId: (id: string | null) => void; onDragEnd: (projectId: string, status: string) => void; onHover?: (project: Project, e: React.MouseEvent) => void; onUnhover?: () => void; onToggleGoal?: (projectId: string, goalId: string) => void;
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -192,6 +192,18 @@ const ProjectCard = ({ project, onClick, onEdit, onDelete, isFocused, isBlurred,
       <span className="flex items-center gap-1"><Lightbulb className="w-3 h-3" /> {project.linkedIdeas.length}</span>
       <span className="flex items-center gap-1"><FlaskConical className="w-3 h-3" /> {project.linkedExperiments.length}</span>
     </div>
+    {/* Goals preview - show first incomplete goal */}
+    {project.goals && project.goals.filter(g => !g.completed).length > 0 && (
+      <div className="mt-2 pt-2 border-t border-glass-border">
+        <p className="text-[10px] text-neon-cyan font-medium">Next: {project.goals.filter(g => !g.completed)[0]?.content.slice(0, 40)}...</p>
+        <p className="text-[9px] text-muted-foreground mt-0.5">{project.goals.filter(g => !g.completed).length} goal{project.goals.filter(g => !g.completed).length !== 1 ? 's' : ''} remaining</p>
+      </div>
+    )}
+    {project.goals && project.goals.length > 0 && project.goals.filter(g => !g.completed).length === 0 && (
+      <div className="mt-2 pt-2 border-t border-glass-border">
+        <p className="text-[10px] text-neon-green font-medium">✓ All goals completed!</p>
+      </div>
+    )}
 
   </motion.div>
 );
@@ -210,6 +222,7 @@ const Projects = () => {
   const [experimentSearch, setExperimentSearch] = useState('');
   const [draggingProjectId, setDraggingProjectId] = useState<string | null>(null);
   const [hoveredProject, setHoveredProject] = useState<{ project: Project; x: number; y: number } | null>(null);
+  const [newGoalText, setNewGoalText] = useState<Record<string, string>>({});
   const { mode, focusProjectId, setFocusProjectId } = useAppMode();
 
   // Get the current project from projects state (not the stale linkTarget)
@@ -280,6 +293,7 @@ const Projects = () => {
             status: uiStatus as Project['status'],
             linkedIdeas: p.linkedIdeas || [],
             linkedExperiments: p.linkedExperiments || [],
+            goals: p.goals || [],
             ideaDetails,
             experimentDetails,
             createdAt: new Date(p.createdAt),
@@ -331,6 +345,7 @@ const Projects = () => {
         phase: dbPhase,
         linkedIdeas: editTarget.linkedIdeas || [],
         linkedExperiments: editTarget.linkedExperiments || [],
+        goals: editTarget.goals || [],
         createdAt: editTarget.createdAt.getTime(),
         updatedAt: now,
       });
@@ -350,6 +365,7 @@ const Projects = () => {
       status: 'idea',
       linkedIdeas: [],
       linkedExperiments: [],
+      goals: [],
       createdAt: new Date(now),
       updatedAt: new Date(now),
     };
@@ -381,6 +397,7 @@ const Projects = () => {
         phase: dbPhase,
         linkedIdeas: project.linkedIdeas || [],
         linkedExperiments: project.linkedExperiments || [],
+        goals: project.goals || [],
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -414,6 +431,7 @@ const Projects = () => {
         phase: uiToDbPhase[project.status] || 'idea',
         linkedIdeas: newLinkedIdeas,
         linkedExperiments: project.linkedExperiments || [],
+        goals: project.goals || [],
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -448,6 +466,7 @@ const Projects = () => {
         phase: uiToDbPhase[project.status] || 'idea',
         linkedIdeas: project.linkedIdeas || [],
         linkedExperiments: newLinkedExperiments,
+        goals: project.goals || [],
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -455,6 +474,119 @@ const Projects = () => {
       setLinkTarget(updatedProject);
     } catch (err) {
       console.error('Failed to link experiment:', err);
+    }
+  };
+
+  // Handle adding a new goal to a project
+  const handleAddGoal = async (projectId: string) => {
+    const goalText = newGoalText[projectId]?.trim();
+    if (!goalText) return;
+    
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+    
+    const newGoal: ProjectGoal = {
+      id: `g${Date.now()}`,
+      content: goalText,
+      completed: false,
+      createdAt: Date.now(),
+    };
+    
+    const updatedProject: ProjectWithLinks = {
+      ...project,
+      goals: [...(project.goals || []), newGoal],
+    };
+    
+    try {
+      const now = Date.now();
+      await db.put('projects', {
+        id: project.id,
+        title: project.title,
+        description: project.description,
+        status: uiToDbStatus[project.status] || 'active',
+        phase: uiToDbPhase[project.status] || 'idea',
+        linkedIdeas: project.linkedIdeas || [],
+        linkedExperiments: project.linkedExperiments || [],
+        goals: updatedProject.goals,
+        createdAt: project.createdAt.getTime(),
+        updatedAt: now,
+      });
+      setProjects(projects.map((p) => p.id === projectId ? updatedProject : p));
+      if (selectedProject?.id === projectId) setSelectedProject(updatedProject);
+      if (linkTarget?.id === projectId) setLinkTarget(updatedProject);
+      setNewGoalText(prev => ({ ...prev, [projectId]: '' }));
+    } catch (err) {
+      console.error('Failed to add goal:', err);
+    }
+  };
+
+  // Handle toggling a goal's completion
+  const handleToggleGoal = async (projectId: string, goalId: string) => {
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+    
+    const updatedGoals = (project.goals || []).map(g => 
+      g.id === goalId ? { ...g, completed: !g.completed } : g
+    );
+    
+    const updatedProject: ProjectWithLinks = {
+      ...project,
+      goals: updatedGoals,
+    };
+    
+    try {
+      const now = Date.now();
+      await db.put('projects', {
+        id: project.id,
+        title: project.title,
+        description: project.description,
+        status: uiToDbStatus[project.status] || 'active',
+        phase: uiToDbPhase[project.status] || 'idea',
+        linkedIdeas: project.linkedIdeas || [],
+        linkedExperiments: project.linkedExperiments || [],
+        goals: updatedGoals,
+        createdAt: project.createdAt.getTime(),
+        updatedAt: now,
+      });
+      setProjects(projects.map((p) => p.id === projectId ? updatedProject : p));
+      if (selectedProject?.id === projectId) setSelectedProject(updatedProject);
+      if (linkTarget?.id === projectId) setLinkTarget(updatedProject);
+    } catch (err) {
+      console.error('Failed to toggle goal:', err);
+    }
+  };
+
+  // Handle deleting a goal
+  const handleDeleteGoal = async (projectId: string, goalId: string) => {
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+    
+    const updatedGoals = (project.goals || []).filter(g => g.id !== goalId);
+    
+    const updatedProject: ProjectWithLinks = {
+      ...project,
+      goals: updatedGoals,
+    };
+    
+    try {
+      const now = Date.now();
+      await db.put('projects', {
+        id: project.id,
+        title: project.title,
+        description: project.description,
+        status: uiToDbStatus[project.status] || 'active',
+        phase: uiToDbPhase[project.status] || 'idea',
+        linkedIdeas: project.linkedIdeas || [],
+        linkedExperiments: project.linkedExperiments || [],
+        goals: updatedGoals,
+        createdAt: project.createdAt.getTime(),
+        updatedAt: now,
+      });
+      setProjects(projects.map((p) => p.id === projectId ? updatedProject : p));
+      if (selectedProject?.id === projectId) setSelectedProject(updatedProject);
+      if (linkTarget?.id === projectId) setLinkTarget(updatedProject);
+    } catch (err) {
+      console.error('Failed to delete goal:', err);
     }
   };
 
@@ -639,7 +771,7 @@ const Projects = () => {
               </div>
               
               {/* Linked Experiments - scrollable if many */}
-              <div className="flex-shrink-0 mb-4 max-h-[80px] overflow-y-auto">
+              <div className="flex-shrink-0 mb-3 max-h-[80px] overflow-y-auto">
                 <div className="flex items-center justify-between mb-1">
                   <p className="text-xs text-muted-foreground font-medium flex items-center gap-1">
                     <FlaskConical className="w-3 h-3" /> Linked Experiments
@@ -661,6 +793,55 @@ const Projects = () => {
                   ) : (
                     <span className="text-xs text-muted-foreground italic">No linked experiments</span>
                   )}
+                </div>
+              </div>
+              
+              {/* Goals section */}
+              <div className="flex-shrink-0 mb-3 max-h-[100px] overflow-y-auto">
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-xs text-muted-foreground font-medium flex items-center gap-1">
+                    <Target className="w-3 h-3" /> Goals 
+                    <span className="text-[10px]">({((currentSelectedProject || selectedProject)!.goals || []).filter(g => !g.completed).length} pending)</span>
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  {((currentSelectedProject || selectedProject)!.goals || []).map(goal => (
+                    <div key={goal.id} className="flex items-center gap-1 group">
+                      <button
+                        onClick={() => handleToggleGoal((currentSelectedProject || selectedProject)!.id, goal.id)}
+                        className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${goal.completed ? 'bg-neon-green/30 border-neon-green' : 'border-muted-foreground/50 hover:border-neon-cyan'}`}
+                      >
+                        {goal.completed && <Check className="w-2.5 h-2.5 text-neon-green" />}
+                      </button>
+                      <span className={`text-xs flex-1 ${goal.completed ? 'line-through text-muted-foreground/60' : 'text-foreground'}`}>
+                        {goal.content}
+                      </span>
+                      <button
+                        onClick={() => handleDeleteGoal((currentSelectedProject || selectedProject)!.id, goal.id)}
+                        className="opacity-0 group-hover:opacity-100 w-4 h-4 flex items-center justify-center text-muted-foreground hover:text-destructive transition-all"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  {/* Add new goal input */}
+                  <div className="flex items-center gap-1 mt-1">
+                    <input
+                      type="text"
+                      placeholder="Add a goal..."
+                      value={newGoalText[(currentSelectedProject || selectedProject)!.id] || ''}
+                      onChange={(e) => setNewGoalText(prev => ({ ...prev, [(currentSelectedProject || selectedProject)!.id]: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleAddGoal((currentSelectedProject || selectedProject)!.id); }}
+                      className="flex-1 text-xs bg-transparent border-b border-glass-border focus:border-neon-cyan outline-none px-1 py-0.5 text-foreground placeholder:text-muted-foreground/50"
+                    />
+                    <button
+                      onClick={() => handleAddGoal((currentSelectedProject || selectedProject)!.id)}
+                      disabled={!newGoalText[(currentSelectedProject || selectedProject)!.id]?.trim()}
+                      className="text-xs text-neon-cyan hover:text-neon-cyan/80 disabled:opacity-30"
+                    >
+                      <PlusCircle className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
               
