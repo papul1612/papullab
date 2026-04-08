@@ -1,5 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   LayoutDashboard,
   Brain,
@@ -8,7 +10,13 @@ import {
   Lightbulb,
   Sparkles,
   Radio,
+  Settings,
+  Download,
+  Upload,
+  RefreshCw,
 } from 'lucide-react';
+import { db } from '@/lib/db';
+import { toast } from 'sonner';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Control Panel' },
@@ -20,6 +28,54 @@ const navItems = [
 
 const Sidebar = () => {
   const location = useLocation();
+  const [showSettings, setShowSettings] = useState(false);
+
+  const handleExport = async () => {
+    try {
+      const data = await db.exportAll();
+      const json = JSON.stringify(data, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `papullab-backup-${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast.success('Backup exported!', {
+        description: `${data.boards.length} boards, ${data.nodes.length} nodes, ${data.projects.length} projects, ${data.captures.length} captures, ${data.experiments.length} experiments`,
+      });
+    } catch (err) {
+      console.error('Export failed:', err);
+      toast.error('Failed to export backup');
+    }
+  };
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      
+      if (!data.boards && !data.nodes && !data.projects && !data.captures && !data.experiments) {
+        toast.error('Invalid backup file');
+        return;
+      }
+
+      const result = await db.importAll(data);
+      toast.success('Backup imported!', {
+        description: `${result.imported} items imported. Click Refresh to update UI.`,
+      });
+      
+      e.target.value = '';
+    } catch (err) {
+      console.error('Import failed:', err);
+      toast.error('Failed to import backup');
+    }
+  };
 
   return (
     <motion.aside
@@ -91,6 +147,73 @@ const Sidebar = () => {
           );
         })}
       </nav>
+
+      {/* Settings - Backup/Restore */}
+      <div className="relative">
+        <button
+          onClick={() => setShowSettings(!showSettings)}
+          className={`w-12 h-12 rounded-lg flex items-center justify-center transition-all duration-300 group ${
+            showSettings
+              ? 'bg-neon-cyan/15 border border-neon-cyan/40'
+              : 'border border-transparent hover:border-neon-cyan/20'
+          }`}
+        >
+          <Settings className={`w-5 h-5 transition-all duration-300 ${
+            showSettings 
+              ? 'text-neon-cyan drop-shadow-[0_0_6px_hsl(185,100%,50%)]' 
+              : 'text-muted-foreground group-hover:text-foreground'
+          }`} />
+          
+          {/* Tooltip */}
+          <div className="absolute left-full ml-3 px-3 py-2 bg-card/95 backdrop-blur-xl border border-neon-cyan/20 rounded-lg text-xs font-medium opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 text-foreground shadow-[0_0_20px_hsl(185,100%,50%,0.15)]">
+            <span className="tech-readout text-neon-cyan mr-2">◆</span>
+            Settings
+          </div>
+        </button>
+        
+        {/* Settings Dropdown - portal to render outside sidebar */}
+        {showSettings && createPortal(
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="fixed left-[84px] top-[75%] w-48"
+            style={{ zIndex: 9999 }}
+          >
+            <div className="glass-panel-strong p-3 border border-neon-cyan/30 shadow-lg bg-card">
+              <div className="text-[10px] text-muted-foreground tech-readout mb-2">DATA BACKUP</div>
+              <div className="space-y-1.5">
+                <button
+                  onClick={handleExport}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 bg-neon-cyan/10 border border-neon-cyan/20 rounded text-neon-cyan text-xs font-medium hover:bg-neon-cyan/20 transition-colors"
+                >
+                  <Download className="w-3 h-3" />
+                  Export
+                </button>
+                
+                <label className="w-full flex items-center gap-2 px-2 py-1.5 bg-neon-purple/10 border border-neon-purple/20 rounded text-neon-purple text-xs font-medium hover:bg-neon-purple/20 transition-colors cursor-pointer">
+                  <Upload className="w-3 h-3" />
+                  Import
+                  <input
+                    type="file"
+                    accept=".json"
+                    onChange={handleImport}
+                    className="hidden"
+                  />
+                </label>
+                
+                <button
+                  onClick={() => window.location.reload()}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 bg-muted/20 border border-muted/30 rounded text-muted-foreground text-xs font-medium hover:bg-muted/40 transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Refresh
+                </button>
+              </div>
+            </div>
+          </motion.div>,
+          document.body
+        )}
+      </div>
 
       {/* System status indicator */}
       <div className="mb-2">

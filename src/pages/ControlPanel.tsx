@@ -11,6 +11,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { db } from '@/lib/db';
+import { toast } from 'sonner';
 import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts';
 
 // Generate chart data from real data (last 6 months)
@@ -166,6 +167,8 @@ const ControlPanel = () => {
   const successCount = experiments.filter((e: any) => e.status === 'success').length;
   const successRate = experiments.length > 0 ? Math.round((successCount / experiments.length) * 100) : 0;
 
+
+
   if (loading) {
     return (
       <div className="max-w-6xl mx-auto">
@@ -272,6 +275,8 @@ const ControlPanel = () => {
         <StatCard icon={TrendingUp} label="Success Rate" value={successRate} trend="" color="neon-green" delay={0.25} unit="%" />
         <StatCard icon={Activity} label="Mind Captures" value={captures.length} trend="" color="neon-amber" delay={0.3} unit="ENT" />
       </div>
+
+
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

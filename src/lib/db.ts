@@ -10,6 +10,20 @@ export interface DBSchema {
   projects: ProjectDB;
   captures: CaptureDB;
   experiments: ExperimentDB;
+  links: CanvasLinkDB;
+}
+
+export interface CanvasLinkDB {
+  id: string;
+  fromNode: string;
+  toNode: string;
+  label: string;
+  labelX: number;
+  labelY: number;
+  rotation: number;
+  fontSize: number;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface CanvasBoardDB {
@@ -19,6 +33,7 @@ export interface CanvasBoardDB {
   zoom: number;
   panX: number;
   panY: number;
+  links: CanvasLinkDB[];
   createdAt: number;
   updatedAt: number;
 }
@@ -136,6 +151,16 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
     ia[i] = byteString.charCodeAt(i);
   }
   return new Blob([ab], { type: mimeType });
+}
+
+// Convert Blob to base64 string for JSON serialization
+async function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
 }
 
 class DB {
@@ -329,8 +354,10 @@ class DB {
 
   // Export all data as JSON (for backend sync)
   async exportAll(): Promise<{
+    version: number;
+    exportedAt: number;
     boards: CanvasBoardDB[];
-    nodes: CanvasNodeDB[];
+    nodes: (Omit<CanvasNodeDB, 'imageData'> & { imageData?: string })[];
     projects: ProjectDB[];
     captures: CaptureDB[];
     experiments: ExperimentDB[];
@@ -342,7 +369,158 @@ class DB {
       this.getAll('captures'),
       this.getAll('experiments'),
     ]);
-    return { boards, nodes, projects, captures, experiments };
+
+    // Convert Blob images to base64 for JSON serialization
+    const nodesWithImages = await Promise.all(nodes.map(async (node) => {
+      if (node.imageData && node.imageData instanceof Blob) {
+        const base64 = await blobToBase64(node.imageData);
+        return { ...node, imageData: base64 };
+      }
+      return { ...node };
+    }));
+
+    return {
+      version: DB_VERSION,
+      exportedAt: Date.now(),
+      boards,
+      nodes: nodesWithImages,
+      projects,
+      captures,
+      experiments,
+    };
+  }
+
+  // Sync helper to extract mime type from data URL
+  private getMimeType(dataUrl: string): string {
+    const matches = dataUrl.match(/^data:([^;]+);base64,/);
+    return matches ? matches[1] : 'image/jpeg';
+  }
+
+  // Import all data from JSON backup
+  async importAll(data: {
+    version?: number;
+    exportedAt?: number;
+    boards?: CanvasBoardDB[];
+    nodes?: CanvasNodeDB[];
+    projects?: ProjectDB[];
+    captures?: CaptureDB[];
+    experiments?: ExperimentDB[];
+  }): Promise<{ imported: number; skipped: number }> {
+    const db = await this.init();
+    let imported = 0;
+    let skipped = 0;
+
+    // Process nodes to convert base64 images to Blobs
+    const processedNodes: CanvasNodeDB[] = [];
+    if (data.nodes) {
+      for (const node of data.nodes) {
+        if (node.imageData && typeof node.imageData === 'string' && node.imageData.startsWith('data:')) {
+          try {
+            // Reuse existing base64ToBlob function
+            const mimeType = this.getMimeType(node.imageData);
+            const blob = await base64ToBlob(node.imageData, mimeType);
+            processedNodes.push({
+              ...node,
+              imageData: blob,
+              imageType: node.imageType || mimeType,
+            });
+          } catch (err) {
+            console.error('Failed to convert image for node:', node.id, err);
+            processedNodes.push(node); // Keep original string on error
+          }
+        } else {
+          processedNodes.push(node);
+        }
+      }
+    }
+
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['boards', 'nodes', 'projects', 'captures', 'experiments'], 'readwrite');
+
+      // Import boards
+      if (data.boards) {
+        const boardStore = tx.objectStore('boards');
+        for (const board of data.boards) {
+          boardStore.put(board);
+          imported++;
+        }
+      }
+
+      // Import nodes (with converted Blobs)
+      if (processedNodes.length > 0) {
+        const nodeStore = tx.objectStore('nodes');
+        for (const node of processedNodes) {
+          nodeStore.put(node);
+          imported++;
+        }
+      }
+
+      // Import projects
+      if (data.projects) {
+        const projectStore = tx.objectStore('projects');
+        for (const project of data.projects) {
+          projectStore.put(project);
+          imported++;
+        }
+      }
+
+      // Import captures
+      if (data.captures) {
+        const captureStore = tx.objectStore('captures');
+        for (const capture of data.captures) {
+          captureStore.put(capture);
+          imported++;
+        }
+      }
+
+      // Import experiments
+      if (data.experiments) {
+        const experimentStore = tx.objectStore('experiments');
+        for (const experiment of data.experiments) {
+          experimentStore.put(experiment);
+          imported++;
+        }
+      }
+
+      tx.oncomplete = () => resolve({ imported, skipped });
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  // Update link label in a board
+  async updateBoardLink(boardId: string, linkId: string, updates: Partial<CanvasLinkDB>): Promise<void> {
+    const board = await this.get('boards', boardId);
+    if (!board) return;
+
+    const links = board.links || [];
+    const linkIndex = links.findIndex(l => l.id === linkId);
+    
+    if (linkIndex >= 0) {
+      links[linkIndex] = { ...links[linkIndex], ...updates, updatedAt: Date.now() };
+    }
+    
+    await this.put('boards', { ...board, links: links || [], updatedAt: Date.now() });
+  }
+
+  // Add a new link label to a board
+  async addBoardLink(boardId: string, link: CanvasLinkDB): Promise<void> {
+    const board = await this.get('boards', boardId);
+    if (!board) return;
+
+    const links = board.links || [];
+    links.push(link);
+    
+    await this.put('boards', { ...board, links, updatedAt: Date.now() });
+  }
+
+  // Delete a link label from a board
+  async deleteBoardLink(boardId: string, linkId: string): Promise<void> {
+    const board = await this.get('boards', boardId);
+    if (!board) return;
+
+    const links = (board.links || []).filter(l => l.id !== linkId);
+    
+    await this.put('boards', { ...board, links, updatedAt: Date.now() });
   }
 }
 
