@@ -50,11 +50,11 @@ async function loadState(): Promise<CanvasState> {
     // Try loading from IndexedDB first
     const { boards: dbBoards, nodes: dbNodes } = await db.loadCanvasData();
     console.log('[MindCanvas] Loaded from DB:', { boardCount: dbBoards.length, nodeCount: dbNodes.length });
-    
+
     if (dbBoards.length > 0) {
       // Sort boards by order field
       const sortedBoards = [...dbBoards].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      
+
       // Map DB nodes to boards
       const boards = sortedBoards.map(board => {
         const boardNodes = dbNodes
@@ -73,7 +73,7 @@ async function loadState(): Promise<CanvasState> {
             imageName: n.imageName,
             imageType: n.imageType,
           }));
-        
+
         return createBoard(board.title, {
           id: board.id,
           order: board.order ?? 0,
@@ -110,7 +110,7 @@ async function loadState(): Promise<CanvasState> {
 // Save boards and nodes to IndexedDB
 async function saveToDb(boards: CanvasBoard[], activeBoardId: string, currentNodes: CanvasNode[]) {
   const now = Date.now();
-  
+
   const boardDBs: CanvasBoardDB[] = boards.map((board, index) => ({
     id: board.id,
     title: board.title,
@@ -195,7 +195,7 @@ function getCenter(n: CanvasNode) {
 const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   // Find active board once to avoid repeated lookups
   const activeBoard = initialData.boards.find(b => b.id === initialData.activeBoardId) || initialData.boards[0];
-  
+
   const [boards, setBoards] = useState<CanvasBoard[]>(initialData.boards);
   const [activeBoardId, setActiveBoardId] = useState(initialData.activeBoardId);
   const [nodes, setNodes] = useState<CanvasNode[]>(activeBoard.nodes);
@@ -249,7 +249,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
 
   // Persist to IndexedDB on changes
   useEffect(() => {
-    const updatedBoards = boards.map(board => 
+    const updatedBoards = boards.map(board =>
       board.id === activeBoardId ? { ...board, nodes, links: linkLabels, zoom, pan, updatedAt: Date.now() } : board
     );
     saveToDb(updatedBoards, activeBoardId, nodes).catch(console.error);
@@ -274,13 +274,13 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   // Image handling functions - compress and store as Blob
   const handleImageUpload = useCallback(async (file: File, position?: { x: number; y: number }) => {
     if (!file.type.startsWith('image/')) return;
-    
+
     try {
       // Compress image and get Blob
       const { imageData, imageName, imageType, width, height } = await db.compressAndStoreImage(file);
-      
+
       const pos = position || screenToCanvas(window.innerWidth / 2, window.innerHeight / 2);
-      
+
       const n: CanvasNode = {
         id: `n${Date.now()}`,
         x: pos.x - 150,
@@ -314,7 +314,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     const handlePaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
-      
+
       for (const item of items) {
         if (item.type.startsWith('image/')) {
           const file = item.getAsFile();
@@ -325,7 +325,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         }
       }
     };
-    
+
     document.addEventListener('paste', handlePaste);
     return () => document.removeEventListener('paste', handlePaste);
   }, [handleImageUpload]);
@@ -336,7 +336,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     e.preventDefault();
     const node = nodes.find(n => n.id === nodeId);
     if (!node) return;
-    
+
     setResizing(nodeId);
     resizeStart.current = { x: e.clientX, y: e.clientY, width: node.width || 300, height: node.height || 300 };
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -409,7 +409,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     });
 
     const remainingBoards = boards.filter(b => b.id !== boardId);
-    
+
     if (remainingBoards.length === 0) {
       // Create a new empty board if deleting the last one
       const newBoard = createBoard('Board 01');
@@ -446,9 +446,9 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         }
       });
     }
-    
+
     // Update boards state - the useEffect will handle persistence
-    setBoards(prev => prev.map(b => 
+    setBoards(prev => prev.map(b =>
       b.id === boardId ? { ...b, nodes: [], updatedAt: Date.now() } : b
     ));
     if (boardId === activeBoardId) {
@@ -494,6 +494,65 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     setDraggingBoardId(null);
   }, []);
 
+  // Native wheel event listener for zoom to prevent trackpad pinch-to-zoom
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      // Trackpad pinches are identified by the ctrlKey
+      const isPinch = e.ctrlKey;
+
+      // Check if mouse is directly over an input/textarea
+      const isInputHovered = e.target instanceof HTMLElement && 
+        (e.target.tagName.toLowerCase() === 'textarea' || e.target.tagName.toLowerCase() === 'input');
+      
+      // Check if an input/textarea currently has focus (user is editing)
+      const isEditing = document.activeElement instanceof HTMLElement && 
+        (document.activeElement.tagName.toLowerCase() === 'textarea' || document.activeElement.tagName.toLowerCase() === 'input');
+
+      // ALWAYS prevent native page scaling on pinch.
+      // For regular scrolling, allow it ONLY if hovering an input.
+      if (isPinch || !isInputHovered) {
+        e.preventDefault();
+      }
+
+      // Stop custom canvas zoom if we are editing or hovering an input
+      if (isInputHovered || isEditing) {
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      // Trackpads fire many small deltas (e.g. 1 to 15).
+      // Mouse wheels fire few very large deltas (e.g. 100 or 120 per notch).
+      // Clamping to 24 ensures the trackpad feel is completely unchanged, 
+      // while taming the aggressive jumps of a standard mouse wheel.
+      const normalizedDelta = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 24);
+
+      setZoom(prevZoom => {
+        // Use exponential zooming for a smooth, natural feel based on actual scroll distance
+        const zoomSensitivity = 0.007;
+        const zoomMultiplier = Math.exp(-normalizedDelta * zoomSensitivity);
+
+        // Expanded limits: zoom out to 5% (0.05) and zoom in to 500% (5)
+        const newZoom = Math.max(0.05, Math.min(5, prevZoom * zoomMultiplier));
+        const scale = newZoom / prevZoom;
+
+        setPan(prevPan => ({
+          x: mx - scale * (mx - prevPan.x),
+          y: my - scale * (my - prevPan.y)
+        }));
+
+        return newZoom;
+      });
+    };
+
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
+  }, []);
+
   const getXY = (e: React.PointerEvent) => ({ x: e.clientX, y: e.clientY });
 
   // Canvas background pointer down
@@ -503,10 +562,27 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     const { x, y } = getXY(e);
     const target = e.target as HTMLElement;
 
+    // Force blur any active inputs to trigger their save handlers (auto-save)
+    // if we click outside of them, since we might call e.preventDefault() later.
+    if (document.activeElement instanceof HTMLElement &&
+      (document.activeElement.tagName.toLowerCase() === 'input' || document.activeElement.tagName.toLowerCase() === 'textarea')) {
+      if (document.activeElement !== target) {
+        document.activeElement.blur();
+      }
+    }
+
     // Check if we clicked on a node element
     const nodeEl = target.closest('[data-node-id]');
     if (nodeEl) {
       const nodeId = nodeEl.getAttribute('data-node-id')!;
+
+      // Allow native text selection and cursor placement inside inputs
+      const isInput = target.tagName.toLowerCase() === 'input' || target.tagName.toLowerCase() === 'textarea';
+      if (isInput) {
+        e.stopPropagation();
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
 
@@ -609,7 +685,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setNodes(prev => prev.map(n => n.id === draggingNode ? { ...n, x: nodeStart.current.x + dx, y: nodeStart.current.y + dy } : n));
       return;
     }
-    
+
     // Handle resizing
     if (resizing) {
       const dx = (x - resizeStart.current.x) / zoom;
@@ -635,7 +711,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setLinkLabels(prev => prev.map(l => l.id === rotatingLabel ? { ...l, rotation: newRotation } : l));
       return;
     }
-    
+
     if (!isPanning) return;
     const dx = x - lastPos.current.x;
     const dy = y - lastPos.current.y;
@@ -671,24 +747,24 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           URL.revokeObjectURL(url);
         }
       }
-      
+
       const filteredNodes = currentNodes
         .filter(n => n.id !== id)
         .map(n => ({ ...n, connections: n.connections.filter(c => c !== id) }));
-      
+
       // Update boards state to reflect the deletion
-      setBoards(prev => prev.map(board => 
-        board.id === activeBoardId 
+      setBoards(prev => prev.map(board =>
+        board.id === activeBoardId
           ? { ...board, nodes: filteredNodes, updatedAt: Date.now() }
           : board
       ));
-      
+
       return filteredNodes;
     });
 
     // Also remove orphaned link labels that reference this node
     setLinkLabels(prev => prev.filter(l => l.fromNode !== id && l.toNode !== id));
-    
+
     setDeleteTarget(null);
     setSelectedNode(null);
     setSelectedLinkLabel(null);
@@ -704,8 +780,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     if (inlineEditText.trim()) {
       // Update both states for persistence
       setNodes(prev => prev.map(n => n.id === nodeId ? { ...n, content: inlineEditText } : n));
-      setBoards(prev => prev.map(board => 
-        board.id === activeBoardId 
+      setBoards(prev => prev.map(board =>
+        board.id === activeBoardId
           ? { ...board, nodes: board.nodes.map(n => n.id === nodeId ? { ...n, content: inlineEditText } : n), updatedAt: Date.now() }
           : board
       ));
@@ -713,8 +789,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       // Deletion when node content is cleared - use functional update to avoid stale closure
       setNodes(currentNodes => {
         const filteredNodes = currentNodes.filter(n => n.id !== nodeId);
-        setBoards(prev => prev.map(board => 
-          board.id === activeBoardId 
+        setBoards(prev => prev.map(board =>
+          board.id === activeBoardId
             ? { ...board, nodes: filteredNodes, updatedAt: Date.now() }
             : board
         ));
@@ -763,7 +839,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     e.stopPropagation();
     const label = linkLabels.find(l => l.id === labelId);
     if (!label) return;
-    
+
     setDraggingLabel(labelId);
     setSelectedLinkLabel(labelId);
     setSelectedNode(null); // Deselect node when selecting label
@@ -775,10 +851,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!selectedLinkLabel) return;
-      
+
       // Ignore if typing in input
       if (editingLinkLabel) return;
-      
+
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         setLinkLabels(prev => prev.map(l => l.id === selectedLinkLabel ? { ...l, rotation: (l.rotation - 15 + 360) % 360 } : l));
@@ -787,7 +863,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         setLinkLabels(prev => prev.map(l => l.id === selectedLinkLabel ? { ...l, rotation: (l.rotation + 15) % 360 } : l));
       }
     };
-    
+
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedLinkLabel, editingLinkLabel]);
@@ -796,7 +872,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     e.stopPropagation();
     const label = linkLabels.find(l => l.id === labelId);
     if (!label) return;
-    
+
     setRotatingLabel(labelId);
     setSelectedLinkLabel(labelId);
     rotateStart.current = { x: e.clientX, y: e.clientY, rotation: label.rotation };
@@ -836,17 +912,17 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           <p className="text-muted-foreground text-[10px] sm:text-sm">{activeBoardTitle} • click to create • drag to move • double-click to edit</p>
         </div>
         <div className="flex items-center gap-1 self-start">
-          <button onClick={() => setZoom(z => Math.max(0.15, z - 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomOut className="w-3.5 h-3.5" /></button>
+          <button onClick={() => setZoom(z => Math.max(0.05, z - 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomOut className="w-3.5 h-3.5" /></button>
           <span className="text-[10px] text-muted-foreground w-9 text-center">{Math.round(zoom * 100)}%</span>
-          <button onClick={() => setZoom(z => Math.min(3, z + 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomIn className="w-3.5 h-3.5" /></button>
+          <button onClick={() => setZoom(z => Math.min(5, z + 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomIn className="w-3.5 h-3.5" /></button>
           <button onClick={() => { setZoom(DEFAULT_ZOOM); setPan(DEFAULT_PAN); }} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><Maximize2 className="w-3.5 h-3.5" /></button>
         </div>
       </div>
 
       <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide">
         {boards.map(board => (
-          <div 
-            key={board.id} 
+          <div
+            key={board.id}
             className={`relative ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
             draggable
             onDragStart={(e) => handleDragStart(board.id, e)}
@@ -896,11 +972,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         {tools.map(({ tool, icon: Icon, label }) => (
           <button key={tool}
             onClick={() => { setActiveTool(tool); setConnectingFrom(null); }}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
-              activeTool === tool
-                ? 'bg-primary/20 border border-primary/40 text-primary shadow-[0_0_10px_hsla(185,80%,55%,0.2)]'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-transparent'
-            }`}>
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${activeTool === tool
+              ? 'bg-primary/20 border border-primary/40 text-primary shadow-[0_0_10px_hsla(185,80%,55%,0.2)]'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-transparent'
+              }`}>
             <Icon className="w-3.5 h-3.5" />
             <span>{label}</span>
           </button>
@@ -933,24 +1008,13 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           touchAction: 'none',
           cursor: activeTool === 'add' || activeTool === 'sticky' ? 'crosshair'
             : activeTool === 'connect' ? (connectingFrom ? 'cell' : 'crosshair')
-            : activeTool === 'unlink' ? 'pointer'
-            : isPanning ? 'grabbing' : draggingNode ? 'move' : 'grab',
+              : activeTool === 'unlink' ? 'pointer'
+                : isPanning ? 'grabbing' : draggingNode ? 'move' : 'grab',
         }}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
-        onWheel={(e) => {
-          e.preventDefault();
-          const rect = containerRef.current?.getBoundingClientRect();
-          if (!rect) return;
-          const mx = e.clientX - rect.left;
-          const my = e.clientY - rect.top;
-          const newZoom = Math.max(0.15, Math.min(3, zoom + (e.deltaY > 0 ? -0.08 : 0.08)));
-          const scale = newZoom / zoom;
-          setPan(p => ({ x: mx - scale * (mx - p.x), y: my - scale * (my - p.y) }));
-          setZoom(newZoom);
-        }}
       >
         {/* Infinite grid */}
         <div className="absolute inset-0 pointer-events-none" style={{
@@ -971,25 +1035,25 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            
+
             {/* Purple glow filter */}
             <filter id="cGlowPurple" x="-50%" y="-50%" width="200%" height="200%">
               <feGaussianBlur stdDeviation="3" result="b" />
-              <feFlood floodColor="hsl(290,100%,56%)" floodOpacity="0.5" result="color"/>
-              <feComposite in="color" in2="b" operator="in" result="glow"/>
+              <feFlood floodColor="hsl(290,100%,56%)" floodOpacity="0.5" result="color" />
+              <feComposite in="color" in2="b" operator="in" result="glow" />
               <feMerge>
                 <feMergeNode in="glow" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            
+
             {/* Animated dash pattern for marching ants */}
             <linearGradient id="dataFlowGradient" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="hsl(185,100%,50%)" stopOpacity="0.2" />
               <stop offset="50%" stopColor="hsl(185,100%,50%)" stopOpacity="1" />
               <stop offset="100%" stopColor="hsl(185,100%,50%)" stopOpacity="0.2" />
             </linearGradient>
-            
+
             <marker id="ah" markerWidth="12" markerHeight="10" refX="10" refY="5" orient="auto">
               <path d="M 0 0 L 12 5 L 0 10 z" fill="hsl(185,100%,50%)" />
             </marker>
@@ -1011,30 +1075,30 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                   <g key={`${node.id}-${cid}`}>
                     {/* Outer glow */}
                     <path d={curvePath(from, to)}
-                      stroke="hsl(185,100%,50%,0.15)" strokeWidth={8} fill="none" 
+                      stroke="hsl(185,100%,50%,0.15)" strokeWidth={8} fill="none"
                       style={{ filter: 'blur(4px)' }}
                     />
                     {/* Main animated line - marching ants */}
-                    <path 
+                    <path
                       d={curvePath(from, to)}
-                      stroke="hsl(185,100%,50%,0.6)" 
-                      strokeWidth={2} 
-                      fill="none" 
-                      markerEnd="url(#ah)" 
+                      stroke="hsl(185,100%,50%,0.6)"
+                      strokeWidth={2}
+                      fill="none"
+                      markerEnd="url(#ah)"
                       filter="url(#cGlow)"
                       strokeDasharray="8 4"
                       className="data-flow-line"
                     />
                     {/* Traveling pulse effect */}
-                    <path 
+                    <path
                       d={curvePath(from, to)}
-                      stroke="hsl(185,100%,80%,0.8)" 
-                      strokeWidth={1.5} 
-                      fill="none" 
+                      stroke="hsl(185,100%,80%,0.8)"
+                      strokeWidth={1.5}
+                      fill="none"
                       strokeDasharray="2 10"
                       className="data-flow-pulse"
                     />
-                    
+
                     {/* Clickable hit area for unlinking */}
                     <path d={curvePath(from, to)}
                       stroke="transparent" strokeWidth={14} fill="none"
@@ -1043,24 +1107,24 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     />
 
                     {/* Clickable area for adding label - double click to add label */}
-                    <path 
+                    <path
                       d={curvePath(from, to)}
                       stroke={hoveredArrow === `${node.id}-${cid}` ? 'hsl(185,100%,50%,0.25)' : 'hsl(185,100%,50%,0.06)'}
-                      strokeWidth={24} 
+                      strokeWidth={24}
                       fill="none"
-                      style={{ 
-                        cursor: 'pointer', 
+                      style={{
+                        cursor: 'pointer',
                         pointerEvents: activeTool === 'select' ? 'stroke' : 'none',
                         transition: 'stroke 0.15s',
                       }}
                       onMouseEnter={() => setHoveredArrow(`${node.id}-${cid}`)}
                       onMouseLeave={() => setHoveredArrow(null)}
-                      onDoubleClick={(e) => { 
-                        e.stopPropagation(); 
-                        addLinkLabel(node.id, cid, (from.x + to.x) / 2, (from.y + to.y) / 2); 
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        addLinkLabel(node.id, cid, (from.x + to.x) / 2, (from.y + to.y) / 2);
                       }}
                     />
-                    
+
                     {/* Unlink indicator on hover */}
                     {activeTool === 'unlink' && (
                       <circle cx={(from.x + to.x) / 2} cy={(from.y + to.y) / 2} r={8}
@@ -1074,10 +1138,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
             {/* Connection preview with animated dash */}
             {connectPreview && (
               <path d={curvePath(connectPreview.from, connectPreview.to)}
-                stroke="hsl(185,100%,50%,0.3)" 
-                strokeWidth={2} 
-                strokeDasharray="6 3" 
-                fill="none" 
+                stroke="hsl(185,100%,50%,0.3)"
+                strokeWidth={2}
+                strokeDasharray="6 3"
+                fill="none"
                 markerEnd="url(#ahP)"
                 className="data-flow-line"
                 style={{ animationDirection: 'reverse' }}
@@ -1094,16 +1158,16 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
             const fromNode = nodes.find(n => n.id === label.fromNode);
             const toNode = nodes.find(n => n.id === label.toNode);
             if (!fromNode || !toNode) return null;
-            
+
             const fromCenter = getCenter(fromNode);
             const toCenter = getCenter(toNode);
             const from = getEdgePoint(fromNode, toCenter);
             const to = getEdgePoint(toNode, fromCenter);
-            
+
             // Update label position to stay on the curve if nodes move
             const midX = (from.x + to.x) / 2;
             const midY = (from.y + to.y) / 2;
-            
+
             return (
               <div
                 key={label.id}
@@ -1118,7 +1182,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                 onPointerDown={(e) => handleLabelPointerDown(e, label.id)}
               >
                 {/* Label background */}
-                <div 
+                <div
                   className={`px-2 py-1 rounded-md backdrop-blur-sm transition-all ${isSelected ? 'shadow-lg' : ''}`}
                   style={{
                     background: 'rgba(0,0,0,0.6)',
@@ -1143,7 +1207,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       onClick={(e) => e.stopPropagation()}
                     />
                   ) : (
-                    <span 
+                    <span
                       onDoubleClick={(e) => { e.stopPropagation(); setEditingLinkLabel(label.id); setLinkLabelText(label.label); }}
                     >
                       {label.label}
@@ -1163,7 +1227,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     >
                       <RotateCw className="w-4 h-4 text-neon-cyan" />
                     </div>
-                    
+
                     {/* Font size controls */}
                     <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 flex gap-1">
                       <button
@@ -1225,9 +1289,9 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     }}
                   >
                     {(node.imageData || node.image) && (
-                      <img 
-                        src={db.getImageURL(node.imageData || node.image) || ''} 
-                        alt={node.imageName || 'Image'} 
+                      <img
+                        src={db.getImageURL(node.imageData || node.image) || ''}
+                        alt={node.imageName || 'Image'}
                         className="w-full h-full"
                         style={{ pointerEvents: 'none', objectFit: 'fill' }}
                         onError={(e) => {
@@ -1240,7 +1304,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     )}
                     {/* Resize handle */}
                     {sel && (
-                      <div 
+                      <div
                         className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize"
                         style={{
                           background: 'linear-gradient(135deg, transparent 50%, hsl(var(--primary) / 0.6) 50%)',
@@ -1262,7 +1326,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     }}>
                     {/* Resize handle for sticky */}
                     {sel && (
-                      <div 
+                      <div
                         className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize"
                         style={{
                           background: 'linear-gradient(135deg, transparent 50%, hsl(0,70%,50%) 50%)',
@@ -1282,7 +1346,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                         <textarea autoFocus value={inlineEditText}
                           onChange={(e) => setInlineEditText(e.target.value)}
                           onBlur={() => handleInlineEditSave(node.id)}
-                          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleInlineEditSave(node.id); } if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                          onKeyDown={(e) => { if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                          onWheel={(e) => e.stopPropagation()}
                           className="flex-1 resize-none bg-transparent border-none text-sm font-medium leading-relaxed outline-none placeholder:text-foreground/45"
                           style={{ color: c.text }} placeholder="Write something..." />
                       ) : (
@@ -1303,7 +1368,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     }}>
                     {/* Resize handle for regular nodes */}
                     {sel && (
-                      <div 
+                      <div
                         className="absolute bottom-0 right-0 w-3 h-3 cursor-se-resize"
                         style={{
                           background: `linear-gradient(135deg, transparent 50%, ${c.text} 50%)`,
@@ -1317,6 +1382,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                         onChange={(e) => setInlineEditText(e.target.value)}
                         onBlur={() => handleInlineEditSave(node.id)}
                         onKeyDown={(e) => { if (e.key === 'Enter') handleInlineEditSave(node.id); if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                        onWheel={(e) => e.stopPropagation()}
                         className="w-full bg-transparent border-none text-sm font-medium outline-none"
                         style={{ color: c.text }} placeholder="Type your idea..." />
                     ) : (
@@ -1398,7 +1464,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         {editingNode && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm p-4"
-            onClick={() => setEditingNode(null)}>
+            onClick={() => setEditingNode(null)}
+            onWheel={(e) => e.stopPropagation()}>
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
               className="glass-panel-strong p-5 w-full max-w-sm neon-glow" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-3">
@@ -1446,14 +1513,15 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         {colorPickerTarget && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm p-4"
-            onClick={() => setColorPickerTarget(null)}>
+            onClick={() => setColorPickerTarget(null)}
+            onWheel={(e) => e.stopPropagation()}>
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
               className="glass-panel-strong p-5 w-full max-w-sm neon-glow" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-semibold text-foreground neon-text">Choose Color</h3>
                 <button onClick={() => setColorPickerTarget(null)} className="text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
               </div>
-              
+
               {/* Color Chart Grid */}
               <div className="grid grid-cols-5 gap-2 mb-4">
                 {/* Row 1 - Warm colors */}
@@ -1522,7 +1590,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                   />
                 ))}
               </div>
-              
+
               <p className="text-[10px] text-muted-foreground text-center">Click a color to apply</p>
             </motion.div>
           </motion.div>
@@ -1532,9 +1600,9 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       {/* Full view modal for images and sticky notes */}
       <AnimatePresence>
         {viewImage && (
-          <motion.div 
-            initial={{ opacity: 0 }} 
-            animate={{ opacity: 1 }} 
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
             onClick={() => {
@@ -1542,19 +1610,24 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
               if (viewImage.isBlob && viewImage.content.startsWith('blob:')) {
                 URL.revokeObjectURL(viewImage.content);
               }
+              // Auto-save on click outside
+              if (viewImage.nodeId) {
+                setNodes(prev => prev.map(n => n.id === viewImage.nodeId ? { ...n, content: viewImage.content } : n));
+              }
               setViewImage(null);
             }}
+            onWheel={(e) => e.stopPropagation()}
           >
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }} 
-              animate={{ scale: 1, opacity: 1 }} 
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
               className={`relative max-w-[90vw] ${viewImage.color ? 'flex items-center justify-center' : ''}`}
               onClick={(e) => e.stopPropagation()}
             >
               {viewImage.color ? (
-                <div className="relative p-6 rounded-2xl w-[600px] max-w-[90vw] max-h-[85vh] shadow-2xl flex flex-col"
-                  style={{ 
+                <div className="relative p-6 rounded-2xl w-[800px] h-[600px] max-w-[90vw] max-h-[85vh] shadow-2xl flex flex-col"
+                  style={{
                     background: viewImage.color || 'linear-gradient(180deg, hsl(45, 90%, 60% / 0.35), hsl(45, 90%, 60% / 0.18))',
                     backdropFilter: 'blur(20px)',
                     border: '1px solid hsl(45, 90%, 60% / 0.4)',
@@ -1565,43 +1638,43 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       <Pin className="w-3 h-3 text-white" />
                     </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto mt-2">
+                  <div className="flex-1 mt-2 min-h-0">
                     <textarea
                       value={viewImage.content}
-                      onChange={(e) => setViewImage({ ...viewImage, content: e.target.value })}
-                      className="w-full h-full min-h-[300px] bg-transparent border-none text-lg font-medium text-foreground resize-none outline-none placeholder:text-foreground/45"
+                      onChange={(e) => {
+                        const newContent = e.target.value;
+                        setViewImage({ ...viewImage, content: newContent });
+                        if (viewImage.nodeId) {
+                          setNodes(prev => prev.map(n => n.id === viewImage.nodeId ? { ...n, content: newContent } : n));
+                        }
+                      }}
+                      className="w-full h-full bg-transparent border-none text-lg font-medium text-foreground resize-none outline-none placeholder:text-foreground/45"
                       placeholder="Write something..."
                       style={{ wordWrap: 'break-word', whiteSpace: 'pre-wrap' }}
                     />
                   </div>
-                  <div className="flex justify-between gap-2 mt-4 pt-4 border-t border-foreground/10">
-                    <button 
-                      onClick={() => setViewImage(null)}
-                      className="px-4 py-2 glass-panel border border-muted/30 rounded-lg text-muted-foreground text-sm font-medium hover:text-foreground"
-                    >
-                      Cancel
-                    </button>
-                    <button 
+                  <div className="flex justify-end mt-4 pt-4 border-t border-foreground/10">
+                    <button
                       onClick={() => {
                         if (viewImage.nodeId) {
                           setNodes(prev => prev.map(n => n.id === viewImage.nodeId ? { ...n, content: viewImage.content } : n));
                         }
                         setViewImage(null);
                       }}
-                      className="px-4 py-2 bg-primary/20 border border-primary/40 rounded-lg text-primary text-sm font-medium hover:bg-primary/30"
+                      className="px-6 py-2 bg-primary/20 border border-primary/40 rounded-lg text-primary text-sm font-medium hover:bg-primary/30"
                     >
-                      Save
+                      Close
                     </button>
                   </div>
                 </div>
               ) : (
-                <img 
-                  src={viewImage.content} 
-                  alt={viewImage.name} 
+                <img
+                  src={viewImage.content}
+                  alt={viewImage.name}
                   className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl"
                 />
               )}
-              <button 
+              <button
                 onClick={() => setViewImage(null)}
                 className="absolute top-2 right-2 w-8 h-8 rounded-full glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"
               >
@@ -1639,7 +1712,7 @@ const MindCanvas = () => {
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
-    
+
     loadState().then(state => {
       setCanvasState(state);
       setIsLoading(false);
