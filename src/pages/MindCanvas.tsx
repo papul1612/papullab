@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, GripVertical, Ban, RotateCw, TypeInput, Palette } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, GripVertical, Ban, RotateCw, TypeInput, Palette, Bold, Italic, Underline, List, ChevronDown } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { db, generateId, type CanvasBoardDB, type CanvasNodeDB, type CanvasLinkDB } from '@/lib/db';
@@ -184,6 +184,127 @@ function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
   const scale = Math.min(scaleX, scaleY);
   return { x: cx + dx * scale, y: cy + dy * scale };
 }
+
+const RichTextEditor = ({ value, onChange, autoFocus, className, style, placeholder, onBlur, onKeyDown, onWheel }: any) => {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
+  const [selectedFont, setSelectedFont] = useState('Arial');
+  
+  useEffect(() => {
+    if (!fontDropdownOpen) return;
+    const handleClickOutside = (e: any) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setFontDropdownOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleClickOutside, true);
+    return () => document.removeEventListener('pointerdown', handleClickOutside, true);
+  }, [fontDropdownOpen]);
+  
+  useEffect(() => {
+    if (editorRef.current && document.activeElement !== editorRef.current && editorRef.current.innerHTML !== value) {
+      editorRef.current.innerHTML = value || '';
+    }
+  }, [value]);
+
+  useEffect(() => {
+    if (autoFocus && editorRef.current) {
+      editorRef.current.focus();
+      try {
+        const range = document.createRange();
+        const sel = window.getSelection();
+        range.selectNodeContents(editorRef.current);
+        range.collapse(false);
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      } catch (e) {}
+    }
+  }, [autoFocus]);
+
+  const exec = (command: string, val: string | undefined = undefined) => {
+    document.execCommand(command, false, val);
+    editorRef.current?.focus();
+    onChange(editorRef.current?.innerHTML || '');
+  };
+
+  return (
+    <div className="flex flex-col h-full w-full relative group">
+      {/* Floating Toolbar */}
+      <div 
+        className="absolute -top-10 left-0 flex items-center gap-1 mb-2 p-1 glass-panel !overflow-visible rounded-lg shrink-0 pointer-events-auto opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity z-50 shadow-xl"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+      >
+        <button onPointerDown={(e) => { e.preventDefault(); exec('bold'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><Bold className="w-3.5 h-3.5"/></button>
+        <button onPointerDown={(e) => { e.preventDefault(); exec('italic'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><Italic className="w-3.5 h-3.5"/></button>
+        <button onPointerDown={(e) => { e.preventDefault(); exec('underline'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><Underline className="w-3.5 h-3.5"/></button>
+        <div className="w-px h-3 bg-foreground/20 mx-0.5" />
+        <button onPointerDown={(e) => { e.preventDefault(); exec('insertUnorderedList'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><List className="w-3.5 h-3.5"/></button>
+        <div className="w-px h-3 bg-foreground/20 mx-0.5" />
+        <button onPointerDown={(e) => { e.preventDefault(); exec('fontSize', '3'); }} className="p-1 hover:bg-primary/20 rounded text-xs font-bold text-foreground hover:text-primary transition-colors">A-</button>
+        <button onPointerDown={(e) => { e.preventDefault(); exec('fontSize', '6'); }} className="p-1 hover:bg-primary/20 rounded text-sm font-bold text-foreground hover:text-primary transition-colors">A+</button>
+        <div className="w-px h-3 bg-foreground/20 mx-0.5" />
+        <div className="relative" ref={dropdownRef}>
+          <button 
+            onPointerDown={(e) => { e.preventDefault(); setFontDropdownOpen(!fontDropdownOpen); }}
+            className="flex items-center gap-1 px-2 py-1 hover:bg-primary/20 rounded text-[10px] text-foreground hover:text-primary transition-colors min-w-[60px] justify-between outline-none"
+          >
+            <span>{selectedFont}</span>
+            <ChevronDown className="w-3 h-3" />
+          </button>
+          
+          <AnimatePresence>
+            {fontDropdownOpen && (
+              <motion.div 
+                initial={{ opacity: 0, y: -5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -5 }}
+                className="absolute top-full left-0 mt-1 bg-background/95 backdrop-blur-2xl border border-neon-cyan/30 rounded flex flex-col py-1 min-w-[90px] z-[60] overflow-hidden shadow-[0_8px_32px_rgba(0,0,0,0.8)]"
+              >
+                {['Arial', 'Courier', 'Serif', 'Impact'].map(font => (
+                  <button 
+                    key={font}
+                    onPointerDown={(e) => { 
+                      e.preventDefault(); 
+                      const fontVal = font === 'Courier' ? 'Courier New' : font === 'Serif' ? 'Georgia' : font;
+                      exec('fontName', fontVal);
+                      setSelectedFont(font);
+                      setFontDropdownOpen(false);
+                    }}
+                    className="px-3 py-1.5 text-[10px] text-left hover:bg-primary/20 text-foreground hover:text-primary transition-colors outline-none"
+                  >
+                    {font}
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+      
+      <div 
+        ref={editorRef}
+        contentEditable
+        className={`flex-1 overflow-y-auto outline-none cursor-text select-text [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_b]:font-bold [&_i]:italic [&_u]:underline ${className}`}
+        style={{ ...style, wordWrap: 'break-word', whiteSpace: 'pre-wrap' }}
+        onInput={(e) => onChange(e.currentTarget.innerHTML)}
+        onBlur={(e) => {
+          // Prevent closing the editor if we are just clicking the toolbar (like the font dropdown)
+          const isToolbarClick = e.relatedTarget && e.currentTarget.parentElement?.contains(e.relatedTarget as Node);
+          if (isToolbarClick) return;
+          
+          onChange(editorRef.current?.innerHTML || '');
+          if (onBlur) onBlur(e);
+        }}
+        onKeyDown={onKeyDown}
+        onWheel={onWheel}
+        data-placeholder={placeholder}
+      />
+    </div>
+  );
+};
 
 function getCenter(n: CanvasNode) {
   const w = n.type === 'sticky' || n.type === 'image' ? (n.width || (n.type === 'image' ? 300 : STICKY_WIDTH)) : (n.width || NODE_WIDTH);
@@ -503,13 +624,13 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       // Trackpad pinches are identified by the ctrlKey
       const isPinch = e.ctrlKey;
 
-      // Check if mouse is directly over an input/textarea
+      // Check if mouse is directly over an input/textarea/contenteditable
       const isInputHovered = e.target instanceof HTMLElement && 
-        (e.target.tagName.toLowerCase() === 'textarea' || e.target.tagName.toLowerCase() === 'input');
+        (e.target.tagName.toLowerCase() === 'textarea' || e.target.tagName.toLowerCase() === 'input' || e.target.isContentEditable);
       
       // Check if an input/textarea currently has focus (user is editing)
       const isEditing = document.activeElement instanceof HTMLElement && 
-        (document.activeElement.tagName.toLowerCase() === 'textarea' || document.activeElement.tagName.toLowerCase() === 'input');
+        (document.activeElement.tagName.toLowerCase() === 'textarea' || document.activeElement.tagName.toLowerCase() === 'input' || document.activeElement.isContentEditable);
 
       // ALWAYS prevent native page scaling on pinch.
       // For regular scrolling, allow it ONLY if hovering an input.
@@ -565,8 +686,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     // Force blur any active inputs to trigger their save handlers (auto-save)
     // if we click outside of them, since we might call e.preventDefault() later.
     if (document.activeElement instanceof HTMLElement &&
-      (document.activeElement.tagName.toLowerCase() === 'input' || document.activeElement.tagName.toLowerCase() === 'textarea')) {
-      if (document.activeElement !== target) {
+      (document.activeElement.tagName.toLowerCase() === 'input' || 
+       document.activeElement.tagName.toLowerCase() === 'textarea' || 
+       document.activeElement.isContentEditable)) {
+      if (document.activeElement !== target && !document.activeElement.contains(target)) {
         document.activeElement.blur();
       }
     }
@@ -576,8 +699,11 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     if (nodeEl) {
       const nodeId = nodeEl.getAttribute('data-node-id')!;
 
-      // Allow native text selection and cursor placement inside inputs
-      const isInput = target.tagName.toLowerCase() === 'input' || target.tagName.toLowerCase() === 'textarea';
+      // Allow native text selection and cursor placement inside inputs and rich text editors
+      const isInput = target.tagName.toLowerCase() === 'input' || 
+                      target.tagName.toLowerCase() === 'textarea' || 
+                      target.isContentEditable || 
+                      target.closest('[contenteditable]');
       if (isInput) {
         e.stopPropagation();
         return;
@@ -1343,18 +1469,22 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     </div>
                     <div className="flex h-full flex-col p-4 pt-6">
                       {editing ? (
-                        <textarea autoFocus value={inlineEditText}
-                          onChange={(e) => setInlineEditText(e.target.value)}
+                        <RichTextEditor
+                          autoFocus 
+                          value={inlineEditText}
+                          onChange={(val: string) => setInlineEditText(val)}
                           onBlur={() => handleInlineEditSave(node.id)}
-                          onKeyDown={(e) => { if (e.key === 'Escape') handleInlineEditSave(node.id); }}
-                          onWheel={(e) => e.stopPropagation()}
+                          onKeyDown={(e: any) => { if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                          onWheel={(e: any) => e.stopPropagation()}
                           className="flex-1 resize-none bg-transparent border-none text-sm font-medium leading-relaxed outline-none placeholder:text-foreground/45"
                           style={{ color: c.text }} placeholder="Write something..." />
                       ) : (
                         <>
-                          <p className="flex-1 overflow-hidden whitespace-pre-wrap break-words text-sm font-medium leading-relaxed" style={{ color: c.text }}>
-                            {node.content || 'Double-click to edit'}
-                          </p>
+                          <div 
+                            className="flex-1 overflow-hidden whitespace-pre-wrap break-words text-sm font-medium leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_b]:font-bold [&_i]:italic [&_u]:underline" 
+                            style={{ color: c.text }}
+                            dangerouslySetInnerHTML={{ __html: node.content || 'Double-click to edit' }}
+                          />
                         </>
                       )}
                     </div>
@@ -1378,18 +1508,23 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       />
                     )}
                     {editing ? (
-                      <input autoFocus value={inlineEditText}
-                        onChange={(e) => setInlineEditText(e.target.value)}
+                      <RichTextEditor
+                        autoFocus
+                        value={inlineEditText}
+                        onChange={(val: string) => setInlineEditText(val)}
                         onBlur={() => handleInlineEditSave(node.id)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') handleInlineEditSave(node.id); if (e.key === 'Escape') handleInlineEditSave(node.id); }}
-                        onWheel={(e) => e.stopPropagation()}
-                        className="w-full bg-transparent border-none text-sm font-medium outline-none"
-                        style={{ color: c.text }} placeholder="Type your idea..." />
+                        onKeyDown={(e: any) => { if (e.key === 'Enter') handleInlineEditSave(node.id); if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                        onWheel={(e: any) => e.stopPropagation()}
+                        className="w-full bg-transparent border-none text-sm font-medium leading-relaxed outline-none placeholder:text-foreground/45"
+                        style={{ color: c.text }} placeholder="Type your idea..."
+                      />
                     ) : (
                       <>
-                        <p className="text-sm font-medium whitespace-pre-wrap break-words" style={{ color: c.text }}>
-                          {node.content || 'Double-click to edit'}
-                        </p>
+                        <div 
+                          className="w-full h-full overflow-hidden whitespace-pre-wrap break-words text-sm font-medium leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_b]:font-bold [&_i]:italic [&_u]:underline" 
+                          style={{ color: c.text }}
+                          dangerouslySetInnerHTML={{ __html: node.content || 'Double-click to edit' }}
+                        />
                         <p className="text-[10px] mt-1 opacity-60" style={{ color: c.text }}>{node.type}</p>
                       </>
                     )}
@@ -1638,11 +1773,11 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       <Pin className="w-3 h-3 text-white" />
                     </div>
                   </div>
-                  <div className="flex-1 mt-2 min-h-0">
-                    <textarea
+                  <div className="flex-1 mt-2 min-h-0 relative">
+                    <RichTextEditor
+                      autoFocus
                       value={viewImage.content}
-                      onChange={(e) => {
-                        const newContent = e.target.value;
+                      onChange={(newContent: string) => {
                         setViewImage({ ...viewImage, content: newContent });
                         if (viewImage.nodeId) {
                           setNodes(prev => prev.map(n => n.id === viewImage.nodeId ? { ...n, content: newContent } : n));
