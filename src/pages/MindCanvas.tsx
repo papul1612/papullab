@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, GripVertical, Ban, RotateCw, TypeInput, Palette, Bold, Italic, Underline, List, ChevronDown } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, Download, GripVertical, Ban, RotateCw, Palette, Bold, Italic, Underline, List, ChevronDown, AlignLeft } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { db, generateId, type CanvasBoardDB, type CanvasNodeDB, type CanvasLinkDB } from '@/lib/db';
@@ -157,6 +157,7 @@ const nodeColors: Record<string, { bg: string; border: string; text: string; glo
   thought: { bg: 'rgba(120,130,150,0.08)', border: 'rgba(120,130,150,0.3)', text: 'hsl(215,20%,55%)', glow: 'hsla(215,20%,55%,0.2)' },
   sticky: { bg: 'rgba(250,220,50,0.18)', border: 'rgba(250,220,50,0.5)', text: 'hsl(var(--foreground))', glow: 'hsla(50,90%,60%,0.3)' },
   image: { bg: 'rgba(80,140,220,0.08)', border: 'rgba(80,140,220,0.3)', text: 'hsl(215,60%,60%)', glow: 'hsla(215,60%,60%,0.3)' },
+  text: { bg: 'transparent', border: 'transparent', text: 'hsl(var(--foreground))', glow: 'transparent' },
 };
 
 const stickyBgs = [
@@ -167,7 +168,7 @@ const stickyBgs = [
   'linear-gradient(180deg, hsl(var(--destructive) / 0.22), hsl(var(--destructive) / 0.12))',
 ];
 
-type Tool = 'select' | 'add' | 'sticky' | 'connect' | 'unlink' | 'image';
+type Tool = 'select' | 'add' | 'sticky' | 'connect' | 'unlink' | 'image' | 'text';
 
 function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
   const w = node.type === 'sticky' || node.type === 'image' ? (node.width || (node.type === 'image' ? 300 : STICKY_WIDTH)) : (node.width || NODE_WIDTH);
@@ -188,19 +189,25 @@ function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
 const RichTextEditor = ({ value, onChange, autoFocus, className, style, placeholder, onBlur, onKeyDown, onWheel }: any) => {
   const editorRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const colorDropdownRef = useRef<HTMLDivElement>(null);
   const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
+  const [colorDropdownOpen, setColorDropdownOpen] = useState(false);
   const [selectedFont, setSelectedFont] = useState('Arial');
   
   useEffect(() => {
-    if (!fontDropdownOpen) return;
     const handleClickOutside = (e: any) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setFontDropdownOpen(false);
       }
+      if (colorDropdownRef.current && !colorDropdownRef.current.contains(e.target as Node)) {
+        setColorDropdownOpen(false);
+      }
     };
-    document.addEventListener('pointerdown', handleClickOutside, true);
+    if (fontDropdownOpen || colorDropdownOpen) {
+      document.addEventListener('pointerdown', handleClickOutside, true);
+    }
     return () => document.removeEventListener('pointerdown', handleClickOutside, true);
-  }, [fontDropdownOpen]);
+  }, [fontDropdownOpen, colorDropdownOpen]);
   
   useEffect(() => {
     if (editorRef.current && document.activeElement !== editorRef.current && editorRef.current.innerHTML !== value) {
@@ -228,6 +235,14 @@ const RichTextEditor = ({ value, onChange, autoFocus, className, style, placehol
     onChange(editorRef.current?.innerHTML || '');
   };
 
+  const handleFontSize = (delta: number) => {
+    const current = parseInt(document.queryCommandValue('fontSize') || '3', 10);
+    let next = current + delta;
+    if (next < 1) next = 1;
+    if (next > 7) next = 7;
+    exec('fontSize', String(next));
+  };
+
   return (
     <div className="flex flex-col h-full w-full relative group">
       {/* Floating Toolbar */}
@@ -243,8 +258,42 @@ const RichTextEditor = ({ value, onChange, autoFocus, className, style, placehol
         <div className="w-px h-3 bg-foreground/20 mx-0.5" />
         <button onPointerDown={(e) => { e.preventDefault(); exec('insertUnorderedList'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><List className="w-3.5 h-3.5"/></button>
         <div className="w-px h-3 bg-foreground/20 mx-0.5" />
-        <button onPointerDown={(e) => { e.preventDefault(); exec('fontSize', '3'); }} className="p-1 hover:bg-primary/20 rounded text-xs font-bold text-foreground hover:text-primary transition-colors">A-</button>
-        <button onPointerDown={(e) => { e.preventDefault(); exec('fontSize', '6'); }} className="p-1 hover:bg-primary/20 rounded text-sm font-bold text-foreground hover:text-primary transition-colors">A+</button>
+        <button onPointerDown={(e) => { e.preventDefault(); handleFontSize(-1); }} className="p-1 hover:bg-primary/20 rounded text-xs font-bold text-foreground hover:text-primary transition-colors">A-</button>
+        <button onPointerDown={(e) => { e.preventDefault(); handleFontSize(1); }} className="p-1 hover:bg-primary/20 rounded text-sm font-bold text-foreground hover:text-primary transition-colors">A+</button>
+        <div className="w-px h-3 bg-foreground/20 mx-0.5" />
+        
+        <div className="relative" ref={colorDropdownRef}>
+          <button 
+            onPointerDown={(e) => { e.preventDefault(); setColorDropdownOpen(!colorDropdownOpen); setFontDropdownOpen(false); }}
+            className="flex items-center justify-center w-6 h-6 hover:bg-primary/20 rounded transition-colors outline-none"
+            title="Text Color"
+          >
+            <Palette className="w-3.5 h-3.5 text-foreground hover:text-primary" />
+          </button>
+          
+          <AnimatePresence>
+            {colorDropdownOpen && (
+              <motion.div 
+                initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 5 }}
+                className="absolute top-full left-1/2 -translate-x-1/2 mt-1 flex gap-1 p-1 bg-background/95 border border-neon-cyan/30 z-50 shadow-[0_8px_32px_rgba(0,0,0,0.8)] rounded-lg"
+              >
+                {['#ffffff', '#00f0ff', '#b026ff', '#ffaa00', '#00ff66', '#ff0055', '#a0a0a0'].map(color => (
+                  <button 
+                    key={color}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      exec('foreColor', color);
+                      setColorDropdownOpen(false);
+                    }}
+                    className="w-5 h-5 rounded-full border border-border/50 hover:scale-110 transition-transform cursor-pointer"
+                    style={{ background: color }}
+                  />
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
         <div className="w-px h-3 bg-foreground/20 mx-0.5" />
         <div className="relative" ref={dropdownRef}>
           <button 
@@ -350,6 +399,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const [deleteBoardTarget, setDeleteBoardTarget] = useState<string | null>(null);
   const [clearBoardTarget, setClearBoardTarget] = useState<string | null>(null);
   const [colorPickerTarget, setColorPickerTarget] = useState<string | null>(null);
+  const [textColorPickerTarget, setTextColorPickerTarget] = useState<string | null>(null);
 
   // Link label state
   const [linkLabels, setLinkLabels] = useState<CanvasLinkDB[]>(activeBoard.links || []);
@@ -611,6 +661,90 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     setDraggingBoardId(null);
   }, [draggingBoardId, boards]);
 
+  const handleExport = useCallback(async () => {
+    try {
+      const activeBoardObj = boards.find(b => b.id === activeBoardId);
+      if (!activeBoardObj) return;
+      
+      const exportNodes = await Promise.all(nodes.map(async node => {
+        let base64Image = undefined;
+        if (node.imageData) {
+          base64Image = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.readAsDataURL(node.imageData as Blob);
+          });
+        }
+        return {
+          ...node,
+          image: base64Image || node.image,
+          imageData: undefined
+        };
+      }));
+
+      const exportData = {
+        board: { ...activeBoardObj, nodes: exportNodes, links: linkLabels }
+      };
+
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportData));
+      const downloadAnchorNode = document.createElement('a');
+      downloadAnchorNode.setAttribute("href", dataStr);
+      downloadAnchorNode.setAttribute("download", `${activeBoardObj.title || 'MindCanvas'}_export.json`);
+      document.body.appendChild(downloadAnchorNode);
+      downloadAnchorNode.click();
+      downloadAnchorNode.remove();
+    } catch (e) {
+      console.error('Export failed', e);
+    }
+  }, [boards, activeBoardId, nodes, linkLabels]);
+
+  const handleImport = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const result = JSON.parse(ev.target?.result as string);
+        if (result.board && Array.isArray(result.board.nodes)) {
+          const importedNodes = await Promise.all(result.board.nodes.map(async (n: any) => {
+            if (n.image && n.image.startsWith('data:')) {
+              try {
+                const res = await fetch(n.image);
+                const blob = await res.blob();
+                return { ...n, imageData: blob, image: undefined };
+              } catch (err) {
+                return n;
+              }
+            }
+            return n;
+          }));
+
+          const newBoardId = generateId();
+          const importedBoard: CanvasBoardDB = {
+            ...result.board,
+            id: newBoardId,
+            title: `${result.board.title} (Imported)`,
+            nodes: importedNodes,
+            updatedAt: Date.now(),
+            createdAt: Date.now()
+          };
+          
+          setBoards(prev => [...prev, importedBoard]);
+          setActiveBoardId(newBoardId);
+          setNodes(importedNodes);
+          setPan({ x: importedBoard.panX || 0, y: importedBoard.panY || 0 });
+          setZoom(importedBoard.zoom || 0.85);
+          setLinkLabels(importedBoard.links || []);
+        }
+      } catch (err) {
+        console.error('Import failed', err);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }, []);
+
   const handleDragEnd = useCallback(() => {
     setDraggingBoardId(null);
   }, []);
@@ -780,6 +914,26 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setSelectedNode(n.id);
       setInlineEditId(n.id);
       setInlineEditText('New Sticky');
+      return;
+    }
+    if (activeTool === 'text') {
+      e.preventDefault();
+      const pos = screenToCanvas(x, y);
+      const n: CanvasNode = {
+        id: `n${Date.now()}`,
+        x: pos.x - NODE_WIDTH / 2,
+        y: pos.y - NODE_HEIGHT / 2,
+        content: 'New Text',
+        type: 'text',
+        connections: [],
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
+        color: 'hsl(var(--foreground))',
+      };
+      setNodes(prev => [...prev, n]);
+      setSelectedNode(n.id);
+      setInlineEditId(n.id);
+      setInlineEditText('New Text');
       return;
     }
     if (activeTool === 'image') {
@@ -1024,6 +1178,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     { tool: 'select', icon: MousePointer, label: 'Move' },
     { tool: 'add', icon: Type, label: 'Node' },
     { tool: 'sticky', icon: StickyNote, label: 'Sticky' },
+    { tool: 'text', icon: AlignLeft, label: 'Text' },
     { tool: 'image', icon: Image, label: 'Image' },
     { tool: 'connect', icon: Link, label: 'Arrow' },
     { tool: 'unlink', icon: Unlink, label: 'Unlink' },
@@ -1038,6 +1193,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           <p className="text-muted-foreground text-[10px] sm:text-sm">{activeBoardTitle} • click to create • drag to move • double-click to edit</p>
         </div>
         <div className="flex items-center gap-1 self-start">
+          <input type="file" id="import-board" className="hidden" accept=".json" onChange={handleImport} />
+          <button onClick={() => document.getElementById('import-board')?.click()} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-primary transition-colors"><Upload className="w-3.5 h-3.5" /></button>
+          <button onClick={handleExport} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-primary transition-colors"><Download className="w-3.5 h-3.5" /></button>
+          <div className="w-px h-4 bg-border mx-1" />
           <button onClick={() => setZoom(z => Math.max(0.05, z - 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomOut className="w-3.5 h-3.5" /></button>
           <span className="text-[10px] text-muted-foreground w-9 text-center">{Math.round(zoom * 100)}%</span>
           <button onClick={() => setZoom(z => Math.min(5, z + 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomIn className="w-3.5 h-3.5" /></button>
@@ -1490,18 +1649,20 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     </div>
                   </div>
                 ) : (
-                  <div className={`rounded-xl px-4 py-3 backdrop-blur-sm ${sel ? 'ring-1 ring-primary/50' : ''}`}
+                  <div className={`rounded-xl px-4 py-3 backdrop-blur-sm ${sel && node.type !== 'text' ? 'ring-1 ring-primary/50' : ''}`}
                     style={{
-                      background: c.bg, border: `1px solid ${c.border}`,
+                      background: node.type === 'text' ? 'transparent' : c.bg, 
+                      border: node.type === 'text' ? 'none' : `1px solid ${c.border}`,
                       minHeight: node.height || NODE_HEIGHT,
-                      boxShadow: sel ? `0 0 25px ${c.glow}` : undefined,
+                      boxShadow: sel && node.type !== 'text' ? `0 0 25px ${c.glow}` : undefined,
                     }}>
+
                     {/* Resize handle for regular nodes */}
                     {sel && (
                       <div
                         className="absolute bottom-0 right-0 w-3 h-3 cursor-se-resize"
                         style={{
-                          background: `linear-gradient(135deg, transparent 50%, ${c.text} 50%)`,
+                          background: `linear-gradient(135deg, transparent 50%, ${node.color || c.text} 50%)`,
                           opacity: 0.5,
                         }}
                         onPointerDown={(e) => handleResizeStart(e, node.id)}
@@ -1513,19 +1674,19 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                         value={inlineEditText}
                         onChange={(val: string) => setInlineEditText(val)}
                         onBlur={() => handleInlineEditSave(node.id)}
-                        onKeyDown={(e: any) => { if (e.key === 'Enter') handleInlineEditSave(node.id); if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                        onKeyDown={(e: any) => { if (e.key === 'Escape') handleInlineEditSave(node.id); }}
                         onWheel={(e: any) => e.stopPropagation()}
                         className="w-full bg-transparent border-none text-sm font-medium leading-relaxed outline-none placeholder:text-foreground/45"
-                        style={{ color: c.text }} placeholder="Type your idea..."
+                        style={{ color: node.color || c.text }} placeholder="Type your idea..."
                       />
                     ) : (
                       <>
                         <div 
                           className="w-full h-full overflow-hidden whitespace-pre-wrap break-words text-sm font-medium leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_b]:font-bold [&_i]:italic [&_u]:underline" 
-                          style={{ color: c.text }}
+                          style={{ color: node.color || c.text }}
                           dangerouslySetInnerHTML={{ __html: node.content || 'Double-click to edit' }}
                         />
-                        <p className="text-[10px] mt-1 opacity-60" style={{ color: c.text }}>{node.type}</p>
+                        {node.type !== 'text' && <p className="text-[10px] mt-1 opacity-60" style={{ color: node.color || c.text }}>{node.type}</p>}
                       </>
                     )}
                   </div>
@@ -1551,11 +1712,39 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                         </button>
                       </>
                     )}
+                    {node.type === 'text' && (
+                      <div className="relative">
+                        <button onPointerDown={(e) => { e.stopPropagation(); setTextColorPickerTarget(textColorPickerTarget === node.id ? null : node.id); }} className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary" title="Change color">
+                          <Palette className="w-3 h-3" />
+                        </button>
+                        <AnimatePresence>
+                          {textColorPickerTarget === node.id && (
+                            <motion.div 
+                              initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 5 }}
+                              className="absolute top-full left-1/2 -translate-x-1/2 mt-1 flex gap-1 p-1 bg-background/95 border border-neon-cyan/30 z-50 shadow-[0_8px_32px_rgba(0,0,0,0.8)] rounded-lg"
+                            >
+                              {['hsl(var(--foreground))', 'hsl(var(--neon-cyan))', 'hsl(var(--neon-purple))', 'hsl(var(--neon-amber))', 'hsl(var(--neon-green))'].map(color => (
+                                <button 
+                                  key={color}
+                                  onPointerDown={(e) => {
+                                    e.stopPropagation();
+                                    setNodes(prev => prev.map(n => n.id === node.id ? { ...n, color } : n));
+                                    setTextColorPickerTarget(null);
+                                  }}
+                                  className="w-5 h-5 rounded-full border border-border/50 hover:scale-110 transition-transform cursor-pointer"
+                                  style={{ background: color }}
+                                />
+                              ))}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
                     {(isImage && (node.imageData || node.image)) && (
                       <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: db.getImageURL(node.imageData || node.image) || '', name: node.imageName || 'Image', isBlob: !!node.imageData }); }}
                         className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Eye className="w-3 h-3" /></button>
                     )}
-                    {!isImage && !sticky && (
+                    {!isImage && !sticky && node.type !== 'text' && (
                       <button onPointerDown={(e) => { e.stopPropagation(); setEditingNode(node); setEditContent(node.content); setEditType(node.type); }}
                         className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Edit3 className="w-3 h-3" /></button>
                     )}

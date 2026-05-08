@@ -46,7 +46,7 @@ export interface CanvasNodeDB {
   width: number;
   height: number;
   content: string;
-  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky' | 'image';
+  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky' | 'image' | 'text';
   color?: string;
   connections: string[];
   imageData?: Blob;      // Compressed image as Blob

@@ -35,7 +35,7 @@ export interface CanvasNode {
   x: number;
   y: number;
   content: string;
-  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky' | 'image';
+  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky' | 'image' | 'text';
   connections: string[];
   color?: string;
   width?: number;
