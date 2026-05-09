@@ -64,6 +64,7 @@ export interface ProjectDB {
   phase: 'idea' | 'building' | 'testing' | 'blocked';
   linkedIdeas: string[];
   linkedExperiments: string[];
+  goals?: Array<{ id: string; content: string; completed: boolean; createdAt: number }>;
   createdAt: number;
   updatedAt: number;
 }
@@ -371,12 +372,12 @@ class DB {
     ]);
 
     // Convert Blob images to base64 for JSON serialization
-    const nodesWithImages = await Promise.all(nodes.map(async (node) => {
+    const nodesWithImages: (Omit<CanvasNodeDB, 'imageData'> & { imageData?: string })[] = await Promise.all(nodes.map(async (node) => {
       if (node.imageData && node.imageData instanceof Blob) {
         const base64 = await blobToBase64(node.imageData);
-        return { ...node, imageData: base64 };
+        return { ...node, imageData: base64 } as Omit<CanvasNodeDB, 'imageData'> & { imageData?: string };
       }
-      return { ...node };
+      return { ...node, imageData: undefined } as Omit<CanvasNodeDB, 'imageData'> & { imageData?: string };
     }));
 
     return {
@@ -414,7 +415,7 @@ class DB {
     const processedNodes: CanvasNodeDB[] = [];
     if (data.nodes) {
       for (const node of data.nodes) {
-        if (node.imageData && typeof node.imageData === 'string' && node.imageData.startsWith('data:')) {
+        if (node.imageData && typeof node.imageData === 'string' && (node.imageData as string).startsWith('data:')) {
           try {
             // Reuse existing base64ToBlob function
             const mimeType = this.getMimeType(node.imageData);

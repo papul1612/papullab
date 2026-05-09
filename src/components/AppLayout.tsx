@@ -35,7 +35,7 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
           </motion.div>
         </AnimatePresence>
       </main>
-      <MindCaptureButton />
+      {!isCanvasRoute && <MindCaptureButton />}
     </div>
   );
 };

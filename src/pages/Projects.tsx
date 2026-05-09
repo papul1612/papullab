@@ -4,7 +4,7 @@ import { TextReveal } from '@/components/TextReveal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FolderKanban, GripVertical, Plus, FlaskConical, Lightbulb, Edit3, Trash2, Loader2, Link2, X, ArrowRight, Search, Target, Check, PlusCircle } from 'lucide-react';
 import { type Project, type MindEntry, type Experiment, type ProjectGoal } from '@/lib/mockData';
-import { db } from '@/lib/db';
+import { db, type ProjectDB } from '@/lib/db';
 import { useAppMode } from '@/hooks/useAppMode';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
@@ -565,7 +565,6 @@ const Projects = () => {
                         setSelectedProject(project);
                       }
                     }}
-                    onDragStart={(e) => handleDragStart(e, project.id)}
                     onEdit={() => setEditTarget(project)}
                     onDelete={() => setDeleteTarget(project.id)}
                     isFocused={mode === 'focus' && focusProjectId === project.id}

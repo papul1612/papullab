@@ -7,6 +7,13 @@ export interface MindEntry {
   tags: string[];
 }
 
+export interface ProjectGoal {
+  id: string;
+  content: string;
+  completed: boolean;
+  createdAt: number;
+}
+
 export interface Project {
   id: string;
   title: string;
@@ -14,6 +21,7 @@ export interface Project {
   status: 'idea' | 'building' | 'testing' | 'blocked' | 'live';
   linkedIdeas: string[];
   linkedExperiments: string[];
+  goals?: ProjectGoal[];
   createdAt: Date;
   updatedAt: Date;
 }

@@ -702,7 +702,6 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         }
         return {
           ...node,
-          image: base64Image || node.image,
           imageData: undefined
         };
       }));
@@ -746,21 +745,26 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           }));
 
           const newBoardId = generateId();
-          const importedBoard: CanvasBoardDB = {
-            ...result.board,
+          const importedLinks = result.board.links || [];
+          const importedZoom = result.board.zoom || 0.85;
+          const importedPan = { x: result.board.panX || 0, y: result.board.panY || 0 };
+
+          setBoards(prev => [...prev, {
             id: newBoardId,
             title: `${result.board.title} (Imported)`,
+            order: prev.length,
             nodes: importedNodes,
+            links: importedLinks,
+            zoom: importedZoom,
+            pan: importedPan,
+            createdAt: Date.now(),
             updatedAt: Date.now(),
-            createdAt: Date.now()
-          };
-          
-          setBoards(prev => [...prev, importedBoard]);
+          }]);
           setActiveBoardId(newBoardId);
           setNodes(importedNodes);
-          setPan({ x: importedBoard.panX || 0, y: importedBoard.panY || 0 });
-          setZoom(importedBoard.zoom || 0.85);
-          setLinkLabels(importedBoard.links || []);
+          setPan(importedPan);
+          setZoom(importedZoom);
+          setLinkLabels(importedLinks);
         }
       } catch (err) {
         console.error('Import failed', err);
@@ -1179,7 +1183,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     setDraggingLabel(labelId);
     setSelectedLinkLabel(labelId);
     setSelectedNode(null); // Deselect node when selecting label
-    labelDragStart.current = { x: e.clientX, y: e.clientY, labelX: label.labelX, labelY: label.labelY };
+    labelDragStart.current = { x: e.clientX, y: e.clientY, labelX: label.labelX, labelY: label.labelY, rotation: label.rotation ?? 0 };
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   };
 
@@ -1628,18 +1632,12 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       boxShadow: sel ? `0 0 30px ${c.glow}` : '0 8px 24px rgba(0,0,0,0.3)',
                     }}
                   >
-                    {(node.imageData || node.image) && (
+                    {node.imageData && (
                       <img
-                        src={db.getImageURL(node.imageData || node.image) || ''}
+                        src={db.getImageURL(node.imageData) || ''}
                         alt={node.imageName || 'Image'}
                         className="w-full h-full"
                         style={{ pointerEvents: 'none', objectFit: 'fill' }}
-                        onError={(e) => {
-                          // Fallback for legacy base64 images
-                          if (node.image && node.image.startsWith('data:')) {
-                            (e.target as HTMLImageElement).src = node.image;
-                          }
-                        }}
                       />
                     )}
                     {/* Resize handle */}
@@ -1753,7 +1751,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 z-30">
                     {sticky && (
                       <>
-                        <button onPointerDown={(e) => { e.stopPropagation(); setColorPickerTarget(node.id); setStickyColorInput(node.color?.includes('rgba') ? node.color.match(/rgba?\([^)]+\)/)?.[0] || '' : ''); }}
+                        <button onPointerDown={(e) => { e.stopPropagation(); setColorPickerTarget(node.id); }}
                           className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"
                           title="Change color"
                         >
@@ -1795,8 +1793,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                         </AnimatePresence>
                       </div>
                     )}
-                    {(isImage && (node.imageData || node.image)) && (
-                      <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: db.getImageURL(node.imageData || node.image) || '', name: node.imageName || 'Image', isBlob: !!node.imageData }); }}
+                    {(isImage && node.imageData) && (
+                      <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: db.getImageURL(node.imageData) || '', name: node.imageName || 'Image', isBlob: !!node.imageData }); }}
                         className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Eye className="w-3 h-3" /></button>
                     )}
                     {!isImage && !sticky && node.type !== 'text' && (
@@ -1812,20 +1810,152 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           })}
         </div>
 
-        {/* Minimap */}
-        <div className="absolute bottom-2 right-2 w-28 h-20 glass-panel overflow-hidden opacity-50 hover:opacity-100 transition-opacity hidden sm:block pointer-events-none">
-          <svg viewBox="-100 -100 1200 800" className="w-full h-full">
-            {nodes.map(node => (
-              <rect key={node.id} x={node.x} y={node.y}
-                width={node.type === 'sticky' ? 12 : 8} height={node.type === 'sticky' ? 10 : 5}
-                fill={nodeColors[node.type]?.text || '#666'} rx={1} opacity={0.8} />
-            ))}
-            <rect x={-pan.x / zoom} y={-pan.y / zoom}
-              width={(containerRef.current?.clientWidth || 800) / zoom}
-              height={(containerRef.current?.clientHeight || 500) / zoom}
-              fill="none" stroke="hsla(185,80%,55%,0.4)" strokeWidth={3} rx={2} />
-          </svg>
-        </div>
+        {/* Interactive Minimap */}
+        {(() => {
+          const MMAP_W = 148;
+          const MMAP_H = 100;
+          const containerW = containerRef.current?.clientWidth || 800;
+          const containerH = containerRef.current?.clientHeight || 500;
+
+          // Compute bounding box of all nodes + viewport
+          const vpLeft = -pan.x / zoom;
+          const vpTop = -pan.y / zoom;
+          const vpRight = vpLeft + containerW / zoom;
+          const vpBottom = vpTop + containerH / zoom;
+
+          let minX = vpLeft, maxX = vpRight, minY = vpTop, maxY = vpBottom;
+          nodes.forEach(n => {
+            const w = n.type === 'sticky' || n.type === 'image' ? (n.width || (n.type === 'image' ? 300 : STICKY_WIDTH)) : (n.width || NODE_WIDTH);
+            const h = n.type === 'sticky' || n.type === 'image' ? (n.height || (n.type === 'image' ? 300 : STICKY_HEIGHT)) : (n.height || NODE_HEIGHT);
+            if (n.x < minX) minX = n.x;
+            if (n.y < minY) minY = n.y;
+            if (n.x + w > maxX) maxX = n.x + w;
+            if (n.y + h > maxY) maxY = n.y + h;
+          });
+
+          const padding = 60;
+          minX -= padding; minY -= padding; maxX += padding; maxY += padding;
+          const worldW = maxX - minX || 1;
+          const worldH = maxY - minY || 1;
+
+          // Scale factors canvas-world -> minimap pixels
+          const scaleX = MMAP_W / worldW;
+          const scaleY = MMAP_H / worldH;
+
+          // Convert canvas-world coords to minimap pixel coords
+          const toMM = (cx: number, cy: number) => ({
+            x: (cx - minX) * scaleX,
+            y: (cy - minY) * scaleY,
+          });
+
+          const vpMM = toMM(vpLeft, vpTop);
+          const vpMMW = (containerW / zoom) * scaleX;
+          const vpMMH = (containerH / zoom) * scaleY;
+
+          // Click/drag on minimap: jump canvas to that world position
+          const mmPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+            e.stopPropagation();
+            e.preventDefault();
+            (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+
+            const rect = e.currentTarget.getBoundingClientRect();
+            const px = e.clientX - rect.left;
+            const py = e.clientY - rect.top;
+            // Convert minimap pixel -> world canvas coords
+            const worldX = px / scaleX + minX;
+            const worldY = py / scaleY + minY;
+            // Center viewport on that world point
+            setPan({
+              x: -(worldX - containerW / zoom / 2) * zoom,
+              y: -(worldY - containerH / zoom / 2) * zoom,
+            });
+          };
+
+          const mmPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+            if (e.buttons !== 1) return;
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const px = e.clientX - rect.left;
+            const py = e.clientY - rect.top;
+            const worldX = px / scaleX + minX;
+            const worldY = py / scaleY + minY;
+            setPan({
+              x: -(worldX - containerW / zoom / 2) * zoom,
+              y: -(worldY - containerH / zoom / 2) * zoom,
+            });
+          };
+
+          return (
+            <div
+              className="absolute bottom-3 right-3 hidden sm:block"
+              style={{ width: MMAP_W, height: MMAP_H, zIndex: 20 }}
+            >
+              {/* Glass panel bg */}
+              <div
+                className="absolute inset-0 rounded-lg"
+                style={{
+                  background: 'rgba(0,0,0,0.55)',
+                  border: '1px solid hsla(185,80%,55%,0.25)',
+                  backdropFilter: 'blur(8px)',
+                  boxShadow: '0 4px 24px rgba(0,0,0,0.5)',
+                }}
+              />
+              {/* Label */}
+              <div
+                className="absolute top-1 left-2 text-[8px] font-mono pointer-events-none"
+                style={{ color: 'hsla(185,80%,55%,0.5)', letterSpacing: '0.05em', zIndex: 2 }}
+              >
+                MINIMAP
+              </div>
+              <svg
+                width={MMAP_W}
+                height={MMAP_H}
+                style={{ display: 'block', borderRadius: 8, cursor: 'crosshair', position: 'relative', zIndex: 1 }}
+                onPointerDown={mmPointerDown}
+                onPointerMove={mmPointerMove}
+                onPointerUp={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Node dots */}
+                {nodes.map(n => {
+                  const nw = n.type === 'sticky' || n.type === 'image' ? (n.width || (n.type === 'image' ? 300 : STICKY_WIDTH)) : (n.width || NODE_WIDTH);
+                  const nh = n.type === 'sticky' || n.type === 'image' ? (n.height || (n.type === 'image' ? 300 : STICKY_HEIGHT)) : (n.height || NODE_HEIGHT);
+                  const mm = toMM(n.x, n.y);
+                  return (
+                    <rect
+                      key={n.id}
+                      x={mm.x}
+                      y={mm.y}
+                      width={Math.max(2, nw * scaleX)}
+                      height={Math.max(1.5, nh * scaleY)}
+                      fill={nodeColors[n.type]?.text || '#666'}
+                      rx={1}
+                      opacity={selectedNode === n.id ? 1 : 0.75}
+                      style={{ filter: selectedNode === n.id ? 'drop-shadow(0 0 3px currentColor)' : 'none' }}
+                    />
+                  );
+                })}
+
+                {/* Viewport rectangle */}
+                <rect
+                  x={Math.max(0, vpMM.x)}
+                  y={Math.max(0, vpMM.y)}
+                  width={Math.min(vpMMW, MMAP_W - Math.max(0, vpMM.x))}
+                  height={Math.min(vpMMH, MMAP_H - Math.max(0, vpMM.y))}
+                  fill="hsla(185,80%,55%,0.07)"
+                  stroke="hsla(185,80%,55%,0.7)"
+                  strokeWidth={1}
+                  rx={2}
+                  style={{ pointerEvents: 'none' }}
+                />
+                {/* Corner accents */}
+                <line x1={Math.max(0, vpMM.x)} y1={Math.max(0, vpMM.y)} x2={Math.max(0, vpMM.x) + 5} y2={Math.max(0, vpMM.y)} stroke="hsl(185,100%,55%)" strokeWidth={1.5} />
+                <line x1={Math.max(0, vpMM.x)} y1={Math.max(0, vpMM.y)} x2={Math.max(0, vpMM.x)} y2={Math.max(0, vpMM.y) + 5} stroke="hsl(185,100%,55%)" strokeWidth={1.5} />
+              </svg>
+            </div>
+          );
+        })()}
+
 
         {/* Help hint */}
         <div className="absolute top-2 left-2 text-[10px] text-muted-foreground/50 pointer-events-none">
