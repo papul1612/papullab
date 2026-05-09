@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, Download, GripVertical, Ban, RotateCw, Palette, Bold, Italic, Underline, List, ChevronDown, AlignLeft } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { TextReveal } from '@/components/TextReveal';
 import { db, generateId, type CanvasBoardDB, type CanvasNodeDB, type CanvasLinkDB } from '@/lib/db';
 
 const DEFAULT_ZOOM = 0.85;
@@ -395,7 +396,9 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const resizeStart = useRef({ x: 0, y: 0, width: 0, height: 0 });
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
   const [editingBoardTitle, setEditingBoardTitle] = useState('');
+  const [showBoardsModal, setShowBoardsModal] = useState(false);
   const [draggingBoardId, setDraggingBoardId] = useState<string | null>(null);
+  const [hoveredBoardId, setHoveredBoardId] = useState<string | null>(null);
   const [deleteBoardTarget, setDeleteBoardTarget] = useState<string | null>(null);
   const [clearBoardTarget, setClearBoardTarget] = useState<string | null>(null);
   const [colorPickerTarget, setColorPickerTarget] = useState<string | null>(null);
@@ -532,7 +535,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     const nextBoards = persistActiveBoard();
     const newBoard = createBoard(`Board ${String(nextBoards.length + 1).padStart(2, '0')}`);
 
-    setBoards([...nextBoards, newBoard]);
+    setBoards([newBoard, ...nextBoards]);
     setActiveBoardId(newBoard.id);
     setNodes(newBoard.nodes);
     setZoom(newBoard.zoom);
@@ -637,6 +640,28 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+    
+    // Smooth auto-scroll logic
+    const container = (e.currentTarget as HTMLElement).closest('.overflow-y-auto') || (e.currentTarget as HTMLElement).closest('.overflow-x-auto');
+    if (container) {
+      const scrollSpeed = 5;
+      const threshold = 60;
+      const rect = container.getBoundingClientRect();
+      
+      // Vertical scroll
+      if (container.scrollHeight > container.clientHeight) {
+        const y = e.clientY - rect.top;
+        if (y < threshold) container.scrollTop -= scrollSpeed;
+        else if (container.clientHeight - y < threshold) container.scrollTop += scrollSpeed;
+      }
+      
+      // Horizontal scroll
+      if (container.scrollWidth > container.clientWidth) {
+        const x = e.clientX - rect.left;
+        if (x < threshold) container.scrollLeft -= scrollSpeed;
+        else if (container.clientWidth - x < threshold) container.scrollLeft += scrollSpeed;
+      }
+    }
   }, []);
 
   const handleDrop = useCallback((targetBoardId: string, e: React.DragEvent) => {
@@ -1223,20 +1248,28 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           <h1 className="text-xl sm:text-3xl font-bold text-foreground">Mind <span className="neon-text">Canvas</span></h1>
           <p className="text-muted-foreground text-[10px] sm:text-sm">{activeBoardTitle} • click to create • drag to move • double-click to edit</p>
         </div>
-        <div className="flex items-center gap-1 self-start">
-          {/* Export/Import removed as requested */}
-          <button onClick={() => setZoom(z => Math.max(0.05, z - 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomOut className="w-3.5 h-3.5" /></button>
-          <span className="text-[10px] text-muted-foreground w-9 text-center">{Math.round(zoom * 100)}%</span>
-          <button onClick={() => setZoom(z => Math.min(5, z + 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomIn className="w-3.5 h-3.5" /></button>
-          <button onClick={() => { setZoom(DEFAULT_ZOOM); setPan(DEFAULT_PAN); }} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><Maximize2 className="w-3.5 h-3.5" /></button>
-        </div>
+
       </div>
 
-      <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide">
+      <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide w-full max-w-[calc(100vw-120px)]">
+        <button
+          onClick={() => setShowBoardsModal(true)}
+          className="flex-shrink-0 glass-panel flex items-center gap-1.5 whitespace-nowrap border-primary/30 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10"
+        >
+          <List className="h-3.5 w-3.5" />
+          All Boards
+        </button>
+        <button
+          onClick={handleCreateBoard}
+          className="flex-shrink-0 glass-panel flex items-center gap-1.5 whitespace-nowrap border-dashed border-primary/30 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10 mr-2"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New board
+        </button>
         {boards.map(board => (
           <div
             key={board.id}
-            className={`relative ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
+            className={`relative flex-shrink-0 ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
             draggable
             onDragStart={(e) => handleDragStart(board.id, e)}
             onDragOver={handleDragOver}
@@ -1271,13 +1304,6 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
             </div>
           </div>
         ))}
-        <button
-          onClick={handleCreateBoard}
-          className="glass-panel flex items-center gap-1.5 whitespace-nowrap border-dashed border-primary/30 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New board
-        </button>
       </div>
 
       {/* Toolbar */}
@@ -2033,6 +2059,109 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
               >
                 <X className="w-4 h-4" />
               </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Boards Manager Modal */}
+      <AnimatePresence>
+        {showBoardsModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm"
+            onClick={() => setShowBoardsModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 20 }}
+              onClick={e => e.stopPropagation()}
+              className="glass-panel-strong w-full max-w-5xl border border-primary/20 shadow-2xl p-6 flex flex-col max-h-[90vh] rounded-xl"
+            >
+              <div className="flex items-center justify-between mb-6 pb-3 border-b border-primary/10">
+                <h2 className="text-xl font-semibold text-foreground flex items-center gap-2">
+                  <List className="w-5 h-5 text-primary" />
+                  All Boards
+                </h2>
+                <button
+                  onClick={() => setShowBoardsModal(false)}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div 
+                className="overflow-y-auto flex-1 pr-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pb-4 scrollbar-thin scrollbar-thumb-primary/20 hover:scrollbar-thumb-primary/40 content-start"
+                onDragOver={handleDragOver}
+              >
+                {boards.map(board => (
+                  <div
+                    key={board.id}
+                    className={`glass-panel overflow-visible p-4 flex items-center justify-between group transition-all cursor-pointer rounded-xl border-2 ${
+                      hoveredBoardId === board.id ? 'z-[80]' : 'z-10'
+                    } ${
+                      board.id === activeBoardId ? 'border-primary/60 bg-primary/10 shadow-[0_0_15px_hsla(185,100%,50%,0.15)]' : 'border-transparent hover:border-white/10 hover:bg-white/5'
+                    } ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
+                    draggable
+                    onDragStart={(e) => handleDragStart(board.id, e)}
+                    onDragOver={handleDragOver}
+                    onDrop={(e) => handleDrop(board.id, e)}
+                    onDragEnd={handleDragEnd}
+                    onClick={() => {
+                      handleSwitchBoard(board.id);
+                      setShowBoardsModal(false);
+                    }}
+                    onMouseEnter={() => setHoveredBoardId(board.id)}
+                    onMouseLeave={() => setHoveredBoardId(null)}
+                  >
+                    <div className="flex items-center gap-3 flex-1 overflow-hidden min-w-0">
+                      <div className="cursor-grab p-1 hover:bg-white/10 rounded flex-shrink-0" onClick={e => e.stopPropagation()}>
+                        <GripVertical className="w-4 h-4 text-muted-foreground/50" />
+                      </div>
+                      <div className="flex flex-col flex-1 overflow-hidden min-w-0">
+                        <span className={`text-sm font-medium truncate ${board.id === activeBoardId ? 'text-primary' : 'text-foreground'}`}>
+                          {board.title}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground truncate">
+                          {board.nodes.length} node{board.nodes.length !== 1 ? 's' : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Jarvis-style Custom Tooltip (Centered with typing effect) */}
+                    {hoveredBoardId === board.id && (
+                      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[70]">
+                        <div className="bg-black/95 backdrop-blur-md border border-primary/50 px-5 py-3 rounded-lg shadow-[0_0_30px_hsla(185,100%,50%,0.3)] relative min-w-[180px] pointer-events-none">
+                          {/* Animated corner borders - sci-fi effect */}
+                          <div className="absolute top-0 left-0 w-2 h-2 border-l-2 border-t-2 border-primary" />
+                          <div className="absolute top-0 right-0 w-2 h-2 border-r-2 border-t-2 border-primary" />
+                          <div className="absolute bottom-0 left-0 w-2 h-2 border-l-2 border-b-2 border-primary" />
+                          <div className="absolute bottom-0 right-0 w-2 h-2 border-r-2 border-b-2 border-primary" />
+                          
+                          {/* Top scan line */}
+                          <div className="absolute top-0 left-0 h-px w-full bg-gradient-to-r from-transparent via-primary to-transparent opacity-50 animate-pulse" />
+                          
+                          <div className="text-xs font-light text-foreground whitespace-nowrap overflow-hidden">
+                            <TextReveal text={board.title} maxLines={1} />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 pt-3 border-t border-primary/10 flex justify-end">
+                <button
+                  onClick={() => setShowBoardsModal(false)}
+                  className="px-4 py-2 glass-panel hover:bg-white/5 text-sm font-medium transition-colors"
+                >
+                  Close
+                </button>
+              </div>
             </motion.div>
           </motion.div>
         )}
