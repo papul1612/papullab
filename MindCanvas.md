@@ -41,20 +41,26 @@ Mind Canvas relies on a bespoke design system (`index.css`) featuring:
 
 ---
 
-## ✨ Advanced Rich Text Editor (New Session Features)
+## ✨ Advanced Features & Rich Text (New Session Additions)
 
-To enhance brainstorming, the standard plain-text editing has been completely overhauled with a powerful, bespoke **Rich Text Editor**.
+To enhance brainstorming and data portability, several advanced features were integrated into the core Canvas:
 
-### Features:
-- **Native Implementation:** Built directly into the canvas using a `contentEditable` div. It requires zero heavy third-party dependencies, keeping the canvas lightweight and fast.
-- **Floating Toolbar:** A sleek, context-aware formatting toolbar floats directly above the text being edited, complete with glassmorphism styling and focus-retention logic.
-- **Formatting Options:**
+### 1. Advanced Rich Text Editor
+- **Native Implementation:** Built directly into the canvas using a `contentEditable` div. Requires zero heavy third-party dependencies.
+- **Floating Toolbar:** A sleek, context-aware formatting toolbar floats directly above the text being edited, complete with glassmorphism styling.
+- **Dynamic Formatting Options:**
   - **Bold** / *Italic* / Underline
   - Bulleted Lists (Unordered)
-  - **A+ / A-:** Instantly increase or decrease text size.
-- **Custom Font Engine:** 
-  - A custom-built, animated dropdown menu allows users to switch between stylized fonts (Arial, Courier, Serif, Impact).
-  - The dropdown uses an obsidian-dark background (`bg-background/95`) with heavy drop shadows to guarantee text legibility against any canvas background.
-  - **Auto-Close:** Features a global capture-phase event listener that automatically collapses the dropdown when the user clicks anywhere else on the screen.
-- **Text Selection & Cursors:** Canvas drag protections (`select-none`) have been explicitly overridden for the editor, allowing users to easily click, place their cursor (I-beam), and highlight multi-line text blocks without accidentally dragging the node.
-- **Smart Auto-Save:** The editor monitors focus states (blur events) and intelligently saves text to the database ONLY when the user clicks away from the node—ignoring internal toolbar clicks to prevent premature unmounting.
+  - **A+ / A-:** Smart, incremental font scaling that actively reads the current inline font size and steps it up or down.
+  - **Inline Color Picker:** A dedicated Palette tool within the Rich Text Editor that allows users to highlight specific text blocks and apply solid neon colors instantly.
+- **Custom Font Engine:** An animated dropdown menu to switch between stylized fonts. Features an auto-close capture-phase listener and obsidian-dark background for maximum legibility.
+- **Smart Drag Protections:** Canvas drag locks (`select-none`) are disabled exclusively for text blocks during edit mode, enabling normal text highlighting without triggering canvas drag events.
+
+### 2. Pure Text Nodes
+- **Borderless Aesthetic:** A completely new `'text'` node type. Unlike standard Idea nodes or Stickies, these nodes feature absolutely no borders, backgrounds, or glows, creating a clean "floating text" appearance.
+- **Node-Level Color Palette:** Selecting a Text Node reveals a bespoke floating toolbelt containing a Palette icon. Clicking it opens a dynamic neon color grid allowing the user to restyle the entire text block instantly.
+
+### 3. Data Portability (Import / Export)
+- **JSON Serialization:** Board states can now be fully exported. Clicking the download icon packages the active board—including all nodes, floating text, arrows, and labels—into a `.json` file.
+- **Image Persistence:** During export, binary Blob images residing in IndexedDB are automatically converted to `base64` data URIs, ensuring user images are preserved in the JSON payload.
+- **Board Importation:** The upload icon unpacks JSON files. Images are successfully deserialized back into active Blobs for optimized memory usage, and the board is appended to the workspace as a new instance.

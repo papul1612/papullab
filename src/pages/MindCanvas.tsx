@@ -810,6 +810,32 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
 
   const getXY = (e: React.PointerEvent) => ({ x: e.clientX, y: e.clientY });
 
+  const handleCanvasDoubleClick = useCallback((e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('[data-node-id]') || (e.target as HTMLElement).closest('[data-link-label]')) {
+      return;
+    }
+
+    const pos = screenToCanvas(e.clientX, e.clientY);
+
+    if (activeTool === 'select') {
+      const n: CanvasNode = {
+        id: `n${Date.now()}`,
+        x: pos.x - NODE_WIDTH / 2,
+        y: pos.y - NODE_HEIGHT / 2,
+        content: 'New Node',
+        type: 'idea',
+        connections: [],
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
+      };
+      setNodes(prev => [...prev, n]);
+      setSelectedNode(n.id);
+      setInlineEditId(n.id);
+      setInlineEditText('New Node');
+      setActiveTool('select');
+    }
+  }, [activeTool, screenToCanvas]);
+
   // Canvas background pointer down
   const handleCanvasPointerDown = useCallback((e: React.PointerEvent) => {
     // Only handle primary button
@@ -894,6 +920,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setSelectedNode(n.id);
       setInlineEditId(n.id);
       setInlineEditText('New Node');
+      setActiveTool('select');
       return;
     }
     if (activeTool === 'sticky') {
@@ -914,6 +941,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setSelectedNode(n.id);
       setInlineEditId(n.id);
       setInlineEditText('New Sticky');
+      setActiveTool('select');
       return;
     }
     if (activeTool === 'text') {
@@ -934,17 +962,20 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setSelectedNode(n.id);
       setInlineEditId(n.id);
       setInlineEditText('New Text');
+      setActiveTool('select');
       return;
     }
     if (activeTool === 'image') {
-      // Trigger file upload dialog
       fileInputRef.current?.click();
+      setActiveTool('select');
       return;
     }
     if (activeTool === 'connect') {
       setConnectingFrom(null);
       return;
     }
+
+    // Always pan on single click
 
     // Select tool: pan
     setIsPanning(true);
@@ -1193,10 +1224,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           <p className="text-muted-foreground text-[10px] sm:text-sm">{activeBoardTitle} • click to create • drag to move • double-click to edit</p>
         </div>
         <div className="flex items-center gap-1 self-start">
-          <input type="file" id="import-board" className="hidden" accept=".json" onChange={handleImport} />
-          <button onClick={() => document.getElementById('import-board')?.click()} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-primary transition-colors"><Upload className="w-3.5 h-3.5" /></button>
-          <button onClick={handleExport} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-primary transition-colors"><Download className="w-3.5 h-3.5" /></button>
-          <div className="w-px h-4 bg-border mx-1" />
+          {/* Export/Import removed as requested */}
           <button onClick={() => setZoom(z => Math.max(0.05, z - 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomOut className="w-3.5 h-3.5" /></button>
           <span className="text-[10px] text-muted-foreground w-9 text-center">{Math.round(zoom * 100)}%</span>
           <button onClick={() => setZoom(z => Math.min(5, z + 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomIn className="w-3.5 h-3.5" /></button>
@@ -1300,6 +1328,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
+        onDoubleClick={handleCanvasDoubleClick}
       >
         {/* Infinite grid */}
         <div className="absolute inset-0 pointer-events-none" style={{

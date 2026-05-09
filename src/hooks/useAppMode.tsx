@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, ReactNode } from 'react';
+import { createContext, useContext, useState, ReactNode, useRef, useCallback } from 'react';
 
 type AppMode = 'normal' | 'focus' | 'thinking';
 
@@ -9,6 +9,7 @@ interface AppModeContextType {
   setFocusProjectId: (id: string | null) => void;
   ambientSound: boolean;
   setAmbientSound: (on: boolean) => void;
+  playClickSound: () => void;
 }
 
 const AppModeContext = createContext<AppModeContextType>({
@@ -18,6 +19,7 @@ const AppModeContext = createContext<AppModeContextType>({
   setFocusProjectId: () => {},
   ambientSound: false,
   setAmbientSound: () => {},
+  playClickSound: () => {},
 });
 
 export const AppModeProvider = ({ children }: { children: ReactNode }) => {
@@ -25,8 +27,46 @@ export const AppModeProvider = ({ children }: { children: ReactNode }) => {
   const [focusProjectId, setFocusProjectId] = useState<string | null>(null);
   const [ambientSound, setAmbientSound] = useState(false);
 
+  // Lazy initialize AudioContext for UI sounds
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  const playClickSound = useCallback(() => {
+    if (!ambientSound) return;
+    
+    try {
+      if (!audioCtxRef.current) {
+        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+        audioCtxRef.current = new AudioContextClass();
+      }
+      
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        ctx.resume();
+      }
+      
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      // Futuristic UI blip
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(900, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(300, ctx.currentTime + 0.05);
+      
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.05);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc.start();
+      osc.stop(ctx.currentTime + 0.05);
+    } catch (e) {
+      console.error('Failed to play click sound', e);
+    }
+  }, [ambientSound]);
+
   return (
-    <AppModeContext.Provider value={{ mode, setMode, focusProjectId, setFocusProjectId, ambientSound, setAmbientSound }}>
+    <AppModeContext.Provider value={{ mode, setMode, focusProjectId, setFocusProjectId, ambientSound, setAmbientSound, playClickSound }}>
       {children}
     </AppModeContext.Provider>
   );

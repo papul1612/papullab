@@ -73,21 +73,13 @@ const Experiments = () => {
     setEditTarget(null);
   };
 
-  const handleAdd = async () => {
+  const handleAdd = () => {
     const newExp: Experiment = {
       id: `e${Date.now()}`, title: 'New Experiment', hypothesis: 'Your hypothesis...', buildSummary: '',
       result: '', decision: '', status: 'active', projectId: '', createdAt: new Date(),
     };
-    try {
-      await db.put('experiments', {
-        ...newExp,
-        createdAt: newExp.createdAt.getTime(),
-      });
-      setExperiments([newExp, ...experiments]);
-      setEditTarget(newExp);
-    } catch (err) {
-      console.error('Failed to add experiment:', err);
-    }
+    setExperiments([newExp, ...experiments]);
+    setEditTarget(newExp);
   };
 
   if (isLoading) {
@@ -159,7 +151,15 @@ const Experiments = () => {
         title="Delete Experiment?" description="This experiment and all its data will be permanently removed."
         onConfirm={() => deleteTarget && handleDelete(deleteTarget)} />
 
-      <EditDialog open={!!editTarget} onOpenChange={() => setEditTarget(null)} title="Edit Experiment"
+      <EditDialog open={!!editTarget} onOpenChange={(open) => {
+        if (!open && editTarget) {
+          const isNewExp = editTarget.title === 'New Experiment' && editTarget.hypothesis === 'Your hypothesis...';
+          if (isNewExp) {
+            setExperiments(prev => prev.filter(e => e.id !== editTarget.id));
+          }
+        }
+        setEditTarget(null);
+      }} title="Edit Experiment"
         fields={[
           { key: 'title', label: 'Title', type: 'text' },
           { key: 'hypothesis', label: 'Hypothesis', type: 'textarea' },

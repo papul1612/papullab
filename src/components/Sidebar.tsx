@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import { toast } from 'sonner';
+import { useAppMode } from '@/hooks/useAppMode';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Control Panel' },
@@ -29,6 +30,13 @@ const navItems = [
 const Sidebar = () => {
   const location = useLocation();
   const [showSettings, setShowSettings] = useState(false);
+  const { playClickSound } = useAppMode();
+
+  const handleSidebarClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('a, button, label')) {
+      playClickSound();
+    }
+  };
 
   const handleExport = async () => {
     try {
@@ -83,6 +91,7 @@ const Sidebar = () => {
       animate={{ x: 0, opacity: 1 }}
       transition={{ duration: 0.6, ease: 'easeOut' }}
       className="fixed left-0 top-0 h-full w-20 glass-panel-strong border-r border-neon-cyan/10 z-40 flex flex-col items-center py-4 gap-2"
+      onClick={handleSidebarClick}
     >
       {/* Logo section with holographic effect */}
       <div className="mb-6 flex flex-col items-center gap-1">

@@ -2,41 +2,88 @@ import { useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Eye, Brain, Volume2, VolumeX, X } from 'lucide-react';
 import { useAppMode } from '@/hooks/useAppMode';
-import { useLocation } from 'react-router-dom';
-
-const AMBIENT_URL = 'https://ashamaluevmusic.com/wp-content/uploads/2020/06/AShamaluevMusic_-_Ambient_01.mp3';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 const ModeControls = () => {
   const { mode, setMode, ambientSound, setAmbientSound } = useAppMode();
   const location = useLocation();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const navigate = useNavigate();
   const isCanvasRoute = location.pathname === '/canvas';
 
-  useEffect(() => {
-    if (ambientSound) {
-      if (!audioRef.current) {
-        const audio = new Audio(AMBIENT_URL);
-        audio.loop = true;
-        audio.volume = 0.35;
-        audioRef.current = audio;
-      }
-      audioRef.current.play().catch(() => {});
-    } else {
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
-    }
-    return () => {};
-  }, [ambientSound]);
+  // Use Web Audio API for a reliable, offline ambient noise generator
+  const audioRef = useRef<{
+    ctx: AudioContext;
+    source: AudioBufferSourceNode;
+    gain: GainNode;
+  } | null>(null);
 
+  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
+        audioRef.current.ctx.close().catch(() => {});
       }
     };
   }, []);
+
+  const toggleAudio = () => {
+    const willPlay = !ambientSound;
+    
+    if (willPlay) {
+      try {
+        if (!audioRef.current) {
+          const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+          const ctx = new AudioContextClass();
+          
+          // Generate 2 seconds of Brown Noise
+          const bufferSize = ctx.sampleRate * 2;
+          const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const output = noiseBuffer.getChannelData(0);
+          
+          let lastOut = 0;
+          for (let i = 0; i < bufferSize; i++) {
+              const white = Math.random() * 2 - 1;
+              output[i] = (lastOut + (0.02 * white)) / 1.02;
+              lastOut = output[i];
+              output[i] *= 3.5; // Compensate for gain loss
+          }
+
+          const source = ctx.createBufferSource();
+          source.buffer = noiseBuffer;
+          source.loop = true;
+
+          // Lowpass filter makes it sound like gentle rain/wind
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = 400;
+
+          const gain = ctx.createGain();
+          gain.gain.value = 0.8;
+
+          source.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          
+          source.start(0);
+          
+          audioRef.current = { ctx, source, gain };
+        }
+        
+        if (audioRef.current.ctx.state === 'suspended') {
+          audioRef.current.ctx.resume();
+        }
+        setAmbientSound(true);
+      } catch (err) {
+        console.error('Audio playback failed:', err);
+        setAmbientSound(false);
+      }
+    } else {
+      if (audioRef.current && audioRef.current.ctx.state === 'running') {
+        audioRef.current.ctx.suspend();
+      }
+      setAmbientSound(false);
+    }
+  };
 
   return (
     <div className={`fixed z-50 flex items-center gap-1.5 ${isCanvasRoute ? 'top-4 right-44 xl:right-48 2xl:right-52' : 'top-4 right-6'}`}>
@@ -73,7 +120,14 @@ const ModeControls = () => {
       <motion.button
         whileHover={{ scale: 1.1 }}
         whileTap={{ scale: 0.9 }}
-        onClick={() => setMode(mode === 'thinking' ? 'normal' : 'thinking')}
+        onClick={() => {
+          if (mode === 'thinking') {
+            setMode('normal');
+          } else {
+            setMode('thinking');
+            navigate('/canvas');
+          }
+        }}
         className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
           mode === 'thinking' ? 'bg-neon-purple/20 border border-neon-purple/40 neon-glow-purple' : 'glass-panel text-muted-foreground hover:text-foreground'
         }`}
@@ -85,7 +139,7 @@ const ModeControls = () => {
       <motion.button
         whileHover={{ scale: 1.1 }}
         whileTap={{ scale: 0.9 }}
-        onClick={() => setAmbientSound(!ambientSound)}
+        onClick={toggleAudio}
         className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
           ambientSound ? 'bg-neon-green/20 border border-neon-green/40' : 'glass-panel text-muted-foreground hover:text-foreground'
         }`}
