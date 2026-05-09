@@ -22,7 +22,7 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
       {mode !== 'thinking' && <Sidebar />}
       <ModeControls />
       <main className={`${mode !== 'thinking' ? 'ml-20' : ''} min-h-screen relative z-10`}>
-        <AnimatePresence mode="wait">
+        <AnimatePresence>
           <motion.div
             key={location.pathname}
             initial={{ opacity: 0, y: 20 }}
@@ -35,7 +35,7 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
           </motion.div>
         </AnimatePresence>
       </main>
-      <MindCaptureButton />
+      {!isCanvasRoute && <MindCaptureButton />}
     </div>
   );
 };

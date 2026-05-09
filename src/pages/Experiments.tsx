@@ -1,21 +1,25 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle2, XCircle, Loader2, PauseCircle, Edit3, Trash2, Plus } from 'lucide-react';
-import { mockExperiments, type Experiment } from '@/lib/mockData';
+import { type Experiment } from '@/lib/mockData';
 import { db } from '@/lib/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
 
 const statusConfig = {
-  active: { icon: Loader2, color: 'text-neon-cyan', bg: 'bg-neon-cyan/10', border: 'border-neon-cyan/20', label: 'Active', animate: true },
-  success: { icon: CheckCircle2, color: 'text-neon-green', bg: 'bg-neon-green/10', border: 'border-neon-green/20', label: 'Success', animate: false },
-  failed: { icon: XCircle, color: 'text-neon-red', bg: 'bg-neon-red/10', border: 'border-neon-red/20', label: 'Failed', animate: false },
-  paused: { icon: PauseCircle, color: 'text-neon-amber', bg: 'bg-neon-amber/10', border: 'border-neon-amber/20', label: 'Paused', animate: false },
+  active:  { icon: Loader2,       color: 'text-neon-cyan',   bg: 'bg-neon-cyan/10',   border: 'border-neon-cyan/20',   label: 'Active',  animate: true  },
+  success: { icon: CheckCircle2,  color: 'text-neon-green',  bg: 'bg-neon-green/10',  border: 'border-neon-green/20',  label: 'Success', animate: false },
+  failed:  { icon: XCircle,       color: 'text-neon-red',    bg: 'bg-neon-red/10',    border: 'border-neon-red/20',    label: 'Failed',  animate: false },
+  paused:  { icon: PauseCircle,   color: 'text-neon-amber',  bg: 'bg-neon-amber/10',  border: 'border-neon-amber/20',  label: 'Paused',  animate: false },
 };
+
+type StatusKey = keyof typeof statusConfig;
+const ALL_STATUSES: StatusKey[] = ['active', 'success', 'failed', 'paused'];
 
 const Experiments = () => {
   const [experiments, setExperiments] = useState<Experiment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<StatusKey | 'all'>('all');
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<Experiment | null>(null);
 
@@ -24,14 +28,12 @@ const Experiments = () => {
     const loadExperiments = async () => {
       try {
         const stored = await db.getAll('experiments');
-        // Convert from DB format (timestamps) to Experiment format (Date objects)
         setExperiments(stored.map(e => ({
           ...e,
           createdAt: new Date(e.createdAt),
         })));
       } catch (err) {
         console.error('Failed to load experiments:', err);
-        // Don't fallback to mock data - show empty state instead
         setExperiments([]);
       } finally {
         setIsLoading(false);
@@ -73,22 +75,16 @@ const Experiments = () => {
     setEditTarget(null);
   };
 
-  const handleAdd = async () => {
+  const handleAdd = () => {
     const newExp: Experiment = {
       id: `e${Date.now()}`, title: 'New Experiment', hypothesis: 'Your hypothesis...', buildSummary: '',
       result: '', decision: '', status: 'active', projectId: '', createdAt: new Date(),
     };
-    try {
-      await db.put('experiments', {
-        ...newExp,
-        createdAt: newExp.createdAt.getTime(),
-      });
-      setExperiments([newExp, ...experiments]);
-      setEditTarget(newExp);
-    } catch (err) {
-      console.error('Failed to add experiment:', err);
-    }
+    setExperiments([newExp, ...experiments]);
+    setEditTarget(newExp);
   };
+
+  const filtered = statusFilter === 'all' ? experiments : experiments.filter(e => e.status === statusFilter);
 
   if (isLoading) {
     return (
@@ -103,7 +99,7 @@ const Experiments = () => {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mb-8 flex items-center justify-between">
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground"><span className="neon-text">Experiments</span></h1>
           <p className="text-muted-foreground mt-1">Lab core — test hypotheses, learn, iterate</p>
@@ -114,15 +110,39 @@ const Experiments = () => {
         </motion.button>
       </motion.div>
 
+      {/* Status filter tabs */}
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="flex gap-2 mb-8 flex-wrap">
+        <button
+          onClick={() => setStatusFilter('all')}
+          className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${statusFilter === 'all' ? 'bg-primary/15 text-primary border-primary/30' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}
+        >
+          All ({experiments.length})
+        </button>
+        {ALL_STATUSES.map(s => {
+          const cfg = statusConfig[s];
+          const count = experiments.filter(e => e.status === s).length;
+          const isActive = statusFilter === s;
+          return (
+            <button
+              key={s}
+              onClick={() => setStatusFilter(statusFilter === s ? 'all' : s)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${isActive ? `${cfg.bg} ${cfg.color} ${cfg.border}` : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}
+            >
+              {cfg.label} ({count})
+            </button>
+          );
+        })}
+      </motion.div>
+
       <div className="relative">
         <div className="absolute left-6 top-0 bottom-0 w-px bg-glass-border" />
-        <AnimatePresence>
-          {experiments.map((exp, i) => {
+        <AnimatePresence mode="popLayout">
+          {filtered.map((exp, i) => {
             const config = statusConfig[exp.status];
             const Icon = config.icon;
             return (
               <motion.div key={exp.id} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -40 }} transition={{ delay: i * 0.1 }} className="relative pl-16 pb-8 group">
+                exit={{ opacity: 0, x: -40 }} transition={{ delay: i * 0.06 }} className="relative pl-16 pb-8 group">
                 <div className={`absolute left-3 w-7 h-7 rounded-full ${config.bg} border ${config.border} flex items-center justify-center z-10 ${config.animate ? 'pulse-glow' : ''}`}>
                   <Icon className={`w-3.5 h-3.5 ${config.color} ${config.animate ? 'animate-spin' : ''}`} style={config.animate ? { animationDuration: '3s' } : {}} />
                 </div>
@@ -153,13 +173,27 @@ const Experiments = () => {
             );
           })}
         </AnimatePresence>
+
+        {filtered.length === 0 && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="pl-16 pb-8 text-muted-foreground text-sm">
+            No {statusFilter !== 'all' ? statusConfig[statusFilter].label.toLowerCase() : ''} experiments yet.
+          </motion.div>
+        )}
       </div>
 
       <ConfirmDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}
         title="Delete Experiment?" description="This experiment and all its data will be permanently removed."
         onConfirm={() => deleteTarget && handleDelete(deleteTarget)} />
 
-      <EditDialog open={!!editTarget} onOpenChange={() => setEditTarget(null)} title="Edit Experiment"
+      <EditDialog open={!!editTarget} onOpenChange={(open) => {
+        if (!open && editTarget) {
+          const isNewExp = editTarget.title === 'New Experiment' && editTarget.hypothesis === 'Your hypothesis...';
+          if (isNewExp) {
+            setExperiments(prev => prev.filter(e => e.id !== editTarget.id));
+          }
+        }
+        setEditTarget(null);
+      }} title="Edit Experiment"
         fields={[
           { key: 'title', label: 'Title', type: 'text' },
           { key: 'hypothesis', label: 'Hypothesis', type: 'textarea' },

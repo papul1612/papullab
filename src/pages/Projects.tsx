@@ -1,86 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 
-// TextReveal component - animates text with sci-fi typing effect and handles overflow
-const TextReveal = ({ text, maxLines = 6 }: { text: string; maxLines?: number }) => {
-  const [displayText, setDisplayText] = useState('');
-  const [isRevealed, setIsRevealed] = useState(false);
-  
-  // Truncate text to maxLines
-  const truncatedText = useCallback(() => {
-    const lines = text.split('\n');
-    if (lines.length > maxLines) {
-      return lines.slice(0, maxLines).join('\n') + '\n...';
-    }
-    return text;
-  }, [text, maxLines]);
-  
-  useEffect(() => {
-    setDisplayText('');
-    setIsRevealed(false);
-  
-    const fullText = truncatedText();
-    let currentIndex = 0;
-    let isCancelled = false;
-  
-    const type = () => {
-      if (isCancelled) return;
-  
-      if (currentIndex <= fullText.length) {
-        setDisplayText(fullText.slice(0, currentIndex));
-  
-        const currentChar = fullText[currentIndex];
-  
-        // 🧠 Dynamic speed
-        let delay = 15;
-  
-        if (currentChar === '.' || currentChar === '\n') delay = 120;
-        else if (currentChar === ',' || currentChar === ':') delay = 60;
-        else if (currentChar === ' ') delay = 20;
-        else if (Math.random() < 0.1) delay = 40;
-  
-        currentIndex += 1;
-  
-        setTimeout(type, delay);
-      } else {
-        setIsRevealed(true);
-      }
-    };
-  
-    type();
-  
-    return () => {
-      isCancelled = true; 
-    };
-  }, [text, truncatedText]);
-  
-  return (
-    <div className="relative">
-      {/* Glitch effect overlay when revealed */}
-      {isRevealed && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: [0, 0.1, 0, 0.1, 0] }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          className="absolute inset-0 bg-neon-cyan/20"
-        />
-      )}
-      <span className="relative z-10 break-words">
-        {displayText}
-        {!isRevealed && (
-          <motion.span
-            animate={{ opacity: [1, 0] }}
-            transition={{ duration: 0.5, repeat: Infinity }}
-            className="inline-block w-1 h-4 bg-neon-cyan ml-0.5 align-middle"
-          />
-        )}
-      </span>
-    </div>
-  );
-};
+import { TextReveal } from '@/components/TextReveal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FolderKanban, GripVertical, Plus, FlaskConical, Lightbulb, Edit3, Trash2, Loader2, Link2, X, ArrowRight, Search, Target, Check, PlusCircle } from 'lucide-react';
 import { type Project, type MindEntry, type Experiment, type ProjectGoal } from '@/lib/mockData';
-import { db } from '@/lib/db';
+import { db, type ProjectDB } from '@/lib/db';
 import { useAppMode } from '@/hooks/useAppMode';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
@@ -235,12 +159,12 @@ const Projects = () => {
 
   // Filter captures and experiments based on search
   const filteredCaptures = captures.filter(c => 
-    c.content.toLowerCase().includes(ideaSearch.toLowerCase()) ||
-    c.category.toLowerCase().includes(ideaSearch.toLowerCase())
+    (c.content?.toLowerCase() || '').includes(ideaSearch.toLowerCase()) ||
+    (c.category?.toLowerCase() || '').includes(ideaSearch.toLowerCase())
   );
   const filteredExperiments = experiments.filter(e => 
-    e.title.toLowerCase().includes(experimentSearch.toLowerCase()) ||
-    e.hypothesis.toLowerCase().includes(experimentSearch.toLowerCase())
+    (e.title?.toLowerCase() || '').includes(experimentSearch.toLowerCase()) ||
+    (e.hypothesis?.toLowerCase() || '').includes(experimentSearch.toLowerCase())
   );
 
   // Load projects, captures (ideas), and experiments from IndexedDB on mount
@@ -632,9 +556,15 @@ const Projects = () => {
               <AnimatePresence>
                 {projects.filter((p) => p.status === col.key).map((project) => (
                   <ProjectCard 
-                    key={project.id} 
-                    project={project}
-                    onClick={() => { setSelectedProject(project); if (mode === 'focus') setFocusProjectId(project.id); }}
+                    project={project} 
+                    onClick={() => { 
+                      if (mode === 'focus') {
+                        if (focusProjectId === project.id) setSelectedProject(project);
+                        else setFocusProjectId(project.id);
+                      } else {
+                        setSelectedProject(project);
+                      }
+                    }}
                     onEdit={() => setEditTarget(project)}
                     onDelete={() => setDeleteTarget(project.id)}
                     isFocused={mode === 'focus' && focusProjectId === project.id}
@@ -714,22 +644,24 @@ const Projects = () => {
             onClick={() => setSelectedProject(null)}>
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="glass-panel-strong p-6 w-[500px] h-[500px] neon-glow flex flex-col" onClick={(e) => e.stopPropagation()}>
-              {/* Header - fixed */}
+              className="glass-panel-strong w-[550px] max-h-[85vh] neon-glow flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+              <div className="flex-1 overflow-y-auto scrollbar-thin scrollbar-thumb-neon-cyan/30 scrollbar-track-transparent p-6 flex flex-col gap-5">
+              
+              {/* Header */}
               <div className="flex-shrink-0">
                 <div className="flex items-center gap-2 mb-2 text-xs text-primary">
                   <FolderKanban className="w-3 h-3" />{(currentSelectedProject || selectedProject)!.status.toUpperCase()}
                 </div>
-                <h2 className="text-2xl font-bold text-foreground mb-3">{(currentSelectedProject || selectedProject)!.title}</h2>
+                <h2 className="text-2xl font-bold text-foreground">{(currentSelectedProject || selectedProject)!.title}</h2>
               </div>
               
-              {/* Description with scroll - fixed height area */}
-              <div className="flex-shrink-0 h-[120px] overflow-y-auto mb-4 pr-2 scrollbar-thin scrollbar-thumb-neon-cyan/30 scrollbar-track-transparent">
-                <p className="text-muted-foreground text-sm whitespace-pre-wrap">{(currentSelectedProject || selectedProject)!.description}</p>
+              {/* Description */}
+              <div className="flex-shrink-0">
+                <p className="text-muted-foreground text-sm whitespace-pre-wrap leading-relaxed">{(currentSelectedProject || selectedProject)!.description}</p>
               </div>
               
-              {/* Move to other stages - fixed */}
-              <div className="flex-shrink-0 mb-4">
+              {/* Move to other stages */}
+              <div className="flex-shrink-0">
                 <p className="text-xs text-muted-foreground mb-2">Move to Stage</p>
                 <div className="flex flex-wrap gap-2">
                   {statusColumns.filter(c => c.key !== (currentSelectedProject || selectedProject)!.status).map(c => (
@@ -744,9 +676,9 @@ const Projects = () => {
                 </div>
               </div>
               
-              {/* Linked Ideas - scrollable if many */}
-              <div className="flex-shrink-0 mb-3 max-h-[80px] overflow-y-auto">
-                <div className="flex items-center justify-between mb-1">
+              {/* Linked Ideas */}
+              <div className="flex-shrink-0">
+                <div className="flex items-center justify-between mb-2">
                   <p className="text-xs text-muted-foreground font-medium flex items-center gap-1">
                     <Lightbulb className="w-3 h-3" /> Linked Ideas
                   </p>
@@ -757,10 +689,10 @@ const Projects = () => {
                     <Link2 className="w-3 h-3" /> Link Ideas
                   </button>
                 </div>
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {(currentSelectedProject || selectedProject)!.ideaDetails?.length ? (
                     (currentSelectedProject || selectedProject)!.ideaDetails!.map(idea => (
-                      <span key={idea.id} className="text-xs px-2 py-0.5 bg-neon-cyan/10 border border-neon-cyan/20 rounded text-foreground">
+                      <span key={idea.id} className="text-xs px-2 py-1 bg-neon-cyan/10 border border-neon-cyan/20 rounded text-foreground">
                         {idea.content.slice(0, 30)}...
                       </span>
                     ))
@@ -770,9 +702,9 @@ const Projects = () => {
                 </div>
               </div>
               
-              {/* Linked Experiments - scrollable if many */}
-              <div className="flex-shrink-0 mb-3 max-h-[80px] overflow-y-auto">
-                <div className="flex items-center justify-between mb-1">
+              {/* Linked Experiments */}
+              <div className="flex-shrink-0">
+                <div className="flex items-center justify-between mb-2">
                   <p className="text-xs text-muted-foreground font-medium flex items-center gap-1">
                     <FlaskConical className="w-3 h-3" /> Linked Experiments
                   </p>
@@ -783,10 +715,10 @@ const Projects = () => {
                     <Link2 className="w-3 h-3" /> Link Experiments
                   </button>
                 </div>
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {(currentSelectedProject || selectedProject)!.experimentDetails?.length ? (
                     (currentSelectedProject || selectedProject)!.experimentDetails!.map(exp => (
-                      <span key={exp.id} className="text-xs px-2 py-0.5 bg-neon-purple/10 border border-neon-purple/20 rounded text-foreground">
+                      <span key={exp.id} className="text-xs px-2 py-1 bg-neon-purple/10 border border-neon-purple/20 rounded text-foreground">
                         {exp.title}
                       </span>
                     ))
@@ -797,67 +729,78 @@ const Projects = () => {
               </div>
               
               {/* Goals section */}
-              <div className="flex-shrink-0 mb-3 max-h-[100px] overflow-y-auto">
-                <div className="flex items-center justify-between mb-1">
+              <div className="flex-shrink-0">
+                <div className="flex items-center justify-between mb-3">
                   <p className="text-xs text-muted-foreground font-medium flex items-center gap-1">
                     <Target className="w-3 h-3" /> Goals 
                     <span className="text-[10px]">({((currentSelectedProject || selectedProject)!.goals || []).filter(g => !g.completed).length} pending)</span>
                   </p>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-2">
                   {((currentSelectedProject || selectedProject)!.goals || []).map(goal => (
-                    <div key={goal.id} className="flex items-center gap-1 group">
+                    <div key={goal.id} className="flex items-start gap-2 group">
                       <button
                         onClick={() => handleToggleGoal((currentSelectedProject || selectedProject)!.id, goal.id)}
-                        className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${goal.completed ? 'bg-neon-green/30 border-neon-green' : 'border-muted-foreground/50 hover:border-neon-cyan'}`}
+                        className={`mt-0.5 w-4 h-4 shrink-0 rounded border flex items-center justify-center transition-colors ${goal.completed ? 'bg-neon-green/30 border-neon-green' : 'border-muted-foreground/50 hover:border-neon-cyan'}`}
                       >
                         {goal.completed && <Check className="w-2.5 h-2.5 text-neon-green" />}
                       </button>
-                      <span className={`text-xs flex-1 ${goal.completed ? 'line-through text-muted-foreground/60' : 'text-foreground'}`}>
+                      <span className={`text-sm flex-1 break-words leading-relaxed ${goal.completed ? 'line-through text-muted-foreground/60' : 'text-foreground'}`}>
                         {goal.content}
                       </span>
                       <button
                         onClick={() => handleDeleteGoal((currentSelectedProject || selectedProject)!.id, goal.id)}
-                        className="opacity-0 group-hover:opacity-100 w-4 h-4 flex items-center justify-center text-muted-foreground hover:text-destructive transition-all"
+                        className="opacity-0 group-hover:opacity-100 w-5 h-5 shrink-0 flex items-center justify-center text-muted-foreground hover:text-destructive transition-all"
                       >
                         ×
                       </button>
                     </div>
                   ))}
                   {/* Add new goal input */}
-                  <div className="flex items-center gap-1 mt-1">
-                    <input
-                      type="text"
-                      placeholder="Add a goal..."
+                  <div className="flex items-start gap-2 mt-2">
+                    <textarea
+                      placeholder="Add a new goal..."
                       value={newGoalText[(currentSelectedProject || selectedProject)!.id] || ''}
-                      onChange={(e) => setNewGoalText(prev => ({ ...prev, [(currentSelectedProject || selectedProject)!.id]: e.target.value }))}
-                      onKeyDown={(e) => { if (e.key === 'Enter') handleAddGoal((currentSelectedProject || selectedProject)!.id); }}
-                      className="flex-1 text-xs bg-transparent border-b border-glass-border focus:border-neon-cyan outline-none px-1 py-0.5 text-foreground placeholder:text-muted-foreground/50"
+                      onChange={(e) => {
+                        e.target.style.height = 'auto';
+                        e.target.style.height = e.target.scrollHeight + 'px';
+                        setNewGoalText(prev => ({ ...prev, [(currentSelectedProject || selectedProject)!.id]: e.target.value }));
+                      }}
+                      onKeyDown={(e) => { 
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleAddGoal((currentSelectedProject || selectedProject)!.id);
+                          e.currentTarget.style.height = 'auto';
+                        }
+                      }}
+                      className="flex-1 min-h-[30px] text-sm bg-transparent border-b border-glass-border focus:border-neon-cyan outline-none px-1 py-1 text-foreground placeholder:text-muted-foreground/50 resize-none overflow-hidden"
+                      rows={1}
                     />
                     <button
                       onClick={() => handleAddGoal((currentSelectedProject || selectedProject)!.id)}
                       disabled={!newGoalText[(currentSelectedProject || selectedProject)!.id]?.trim()}
-                      className="text-xs text-neon-cyan hover:text-neon-cyan/80 disabled:opacity-30"
+                      className="mt-1 text-neon-cyan hover:text-neon-cyan/80 disabled:opacity-30"
                     >
-                      <PlusCircle className="w-4 h-4" />
+                      <PlusCircle className="w-5 h-5" />
                     </button>
                   </div>
                 </div>
               </div>
               
-              {/* Footer - fixed at bottom */}
-              <div className="flex-shrink-0 flex items-center justify-between mt-auto pt-3 border-t border-glass-border">
+              {/* Footer */}
+              <div className="flex-shrink-0 flex items-center justify-between mt-auto pt-4 border-t border-glass-border">
                 <p className="text-xs text-muted-foreground">Created {(currentSelectedProject || selectedProject)!.createdAt.toLocaleDateString()}</p>
                 <div className="flex gap-2">
                   <motion.button whileTap={{ scale: 0.95 }} onClick={() => { setEditTarget(currentSelectedProject || selectedProject); setSelectedProject(null); }}
-                    className="px-3 py-1.5 bg-primary/15 border border-primary/30 rounded-lg text-primary text-xs hover:bg-primary/25 transition-colors flex items-center gap-1">
-                    <Edit3 className="w-3 h-3" /> Edit
+                    className="px-4 py-2 bg-primary/15 border border-primary/30 rounded-lg text-primary text-xs font-medium hover:bg-primary/25 transition-colors flex items-center gap-1">
+                    <Edit3 className="w-3.5 h-3.5" /> Edit
                   </motion.button>
                   <motion.button whileTap={{ scale: 0.95 }} onClick={() => { setDeleteTarget((currentSelectedProject || selectedProject)!.id); setSelectedProject(null); }}
-                    className="px-3 py-1.5 bg-destructive/15 border border-destructive/30 rounded-lg text-destructive text-xs hover:bg-destructive/25 transition-colors flex items-center gap-1">
-                    <Trash2 className="w-3 h-3" /> Delete
+                    className="px-4 py-2 bg-destructive/15 border border-destructive/30 rounded-lg text-destructive text-xs font-medium hover:bg-destructive/25 transition-colors flex items-center gap-1">
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
                   </motion.button>
                 </div>
+              </div>
               </div>
             </motion.div>
           </motion.div>

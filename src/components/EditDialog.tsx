@@ -38,11 +38,11 @@ const EditDialog = ({ open, onOpenChange, title, fields, initialValues, onSave }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="glass-panel-strong border-primary/20 neon-glow">
-        <DialogHeader>
+      <DialogContent className="glass-panel-strong border-primary/20 neon-glow max-h-[85vh] flex flex-col overflow-hidden">
+        <DialogHeader className="flex-shrink-0">
           <DialogTitle className="text-foreground neon-text">{title}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        <div className="space-y-4 py-2 overflow-y-auto scrollbar-thin scrollbar-thumb-neon-cyan/30 scrollbar-track-transparent flex-1 pr-2">
           {fields.map((field) => (
             <div key={field.key}>
               <label className="text-xs text-muted-foreground font-medium mb-1.5 block">{field.label}</label>
@@ -73,7 +73,7 @@ const EditDialog = ({ open, onOpenChange, title, fields, initialValues, onSave }
             </div>
           ))}
         </div>
-        <DialogFooter>
+        <DialogFooter className="flex-shrink-0 pt-2 border-t border-glass-border">
           <motion.button
             type="button"
             whileHover={{ scale: 1.02 }}

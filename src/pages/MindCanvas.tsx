@@ -1,8 +1,9 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, GripVertical, Ban, RotateCw, TypeInput, Palette } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, Download, GripVertical, Ban, RotateCw, Palette, Bold, Italic, Underline, List, ChevronDown, AlignLeft, Undo2, Redo2, Maximize, Copy } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { TextReveal } from '@/components/TextReveal';
 import { db, generateId, type CanvasBoardDB, type CanvasNodeDB, type CanvasLinkDB } from '@/lib/db';
 
 const DEFAULT_ZOOM = 0.85;
@@ -50,11 +51,11 @@ async function loadState(): Promise<CanvasState> {
     // Try loading from IndexedDB first
     const { boards: dbBoards, nodes: dbNodes } = await db.loadCanvasData();
     console.log('[MindCanvas] Loaded from DB:', { boardCount: dbBoards.length, nodeCount: dbNodes.length });
-    
+
     if (dbBoards.length > 0) {
       // Sort boards by order field
       const sortedBoards = [...dbBoards].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      
+
       // Map DB nodes to boards
       const boards = sortedBoards.map(board => {
         const boardNodes = dbNodes
@@ -73,7 +74,7 @@ async function loadState(): Promise<CanvasState> {
             imageName: n.imageName,
             imageType: n.imageType,
           }));
-        
+
         return createBoard(board.title, {
           id: board.id,
           order: board.order ?? 0,
@@ -110,7 +111,7 @@ async function loadState(): Promise<CanvasState> {
 // Save boards and nodes to IndexedDB
 async function saveToDb(boards: CanvasBoard[], activeBoardId: string, currentNodes: CanvasNode[]) {
   const now = Date.now();
-  
+
   const boardDBs: CanvasBoardDB[] = boards.map((board, index) => ({
     id: board.id,
     title: board.title,
@@ -157,6 +158,7 @@ const nodeColors: Record<string, { bg: string; border: string; text: string; glo
   thought: { bg: 'rgba(120,130,150,0.08)', border: 'rgba(120,130,150,0.3)', text: 'hsl(215,20%,55%)', glow: 'hsla(215,20%,55%,0.2)' },
   sticky: { bg: 'rgba(250,220,50,0.18)', border: 'rgba(250,220,50,0.5)', text: 'hsl(var(--foreground))', glow: 'hsla(50,90%,60%,0.3)' },
   image: { bg: 'rgba(80,140,220,0.08)', border: 'rgba(80,140,220,0.3)', text: 'hsl(215,60%,60%)', glow: 'hsla(215,60%,60%,0.3)' },
+  text: { bg: 'transparent', border: 'transparent', text: 'hsl(var(--foreground))', glow: 'transparent' },
 };
 
 const stickyBgs = [
@@ -167,7 +169,7 @@ const stickyBgs = [
   'linear-gradient(180deg, hsl(var(--destructive) / 0.22), hsl(var(--destructive) / 0.12))',
 ];
 
-type Tool = 'select' | 'add' | 'sticky' | 'connect' | 'unlink' | 'image';
+type Tool = 'select' | 'add' | 'sticky' | 'connect' | 'unlink' | 'image' | 'text';
 
 function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
   const w = node.type === 'sticky' || node.type === 'image' ? (node.width || (node.type === 'image' ? 300 : STICKY_WIDTH)) : (node.width || NODE_WIDTH);
@@ -185,6 +187,175 @@ function getEdgePoint(node: CanvasNode, target: { x: number; y: number }) {
   return { x: cx + dx * scale, y: cy + dy * scale };
 }
 
+const RichTextEditor = ({ value, onChange, autoFocus, className, style, placeholder, onBlur, onKeyDown, onWheel }: any) => {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const colorDropdownRef = useRef<HTMLDivElement>(null);
+  const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
+  const [colorDropdownOpen, setColorDropdownOpen] = useState(false);
+  const [selectedFont, setSelectedFont] = useState('Arial');
+  
+  useEffect(() => {
+    const handleClickOutside = (e: any) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setFontDropdownOpen(false);
+      }
+      if (colorDropdownRef.current && !colorDropdownRef.current.contains(e.target as Node)) {
+        setColorDropdownOpen(false);
+      }
+    };
+    if (fontDropdownOpen || colorDropdownOpen) {
+      document.addEventListener('pointerdown', handleClickOutside, true);
+    }
+    return () => document.removeEventListener('pointerdown', handleClickOutside, true);
+  }, [fontDropdownOpen, colorDropdownOpen]);
+  
+  useEffect(() => {
+    if (editorRef.current && document.activeElement !== editorRef.current && editorRef.current.innerHTML !== value) {
+      editorRef.current.innerHTML = value || '';
+    }
+  }, [value]);
+
+  useEffect(() => {
+    if (autoFocus && editorRef.current) {
+      editorRef.current.focus();
+      try {
+        const range = document.createRange();
+        const sel = window.getSelection();
+        range.selectNodeContents(editorRef.current);
+        range.collapse(false);
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      } catch (e) {}
+    }
+  }, [autoFocus]);
+
+  const exec = (command: string, val: string | undefined = undefined) => {
+    document.execCommand(command, false, val);
+    editorRef.current?.focus();
+    onChange(editorRef.current?.innerHTML || '');
+  };
+
+  const handleFontSize = (delta: number) => {
+    const current = parseInt(document.queryCommandValue('fontSize') || '3', 10);
+    let next = current + delta;
+    if (next < 1) next = 1;
+    if (next > 7) next = 7;
+    exec('fontSize', String(next));
+  };
+
+  return (
+    <div className="flex flex-col h-full w-full relative group">
+      {/* Floating Toolbar */}
+      <div 
+        className="absolute -top-10 left-0 flex items-center gap-1 mb-2 p-1 glass-panel !overflow-visible rounded-lg shrink-0 pointer-events-auto opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity z-50 shadow-xl"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+      >
+        <button onPointerDown={(e) => { e.preventDefault(); exec('bold'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><Bold className="w-3.5 h-3.5"/></button>
+        <button onPointerDown={(e) => { e.preventDefault(); exec('italic'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><Italic className="w-3.5 h-3.5"/></button>
+        <button onPointerDown={(e) => { e.preventDefault(); exec('underline'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><Underline className="w-3.5 h-3.5"/></button>
+        <div className="w-px h-3 bg-foreground/20 mx-0.5" />
+        <button onPointerDown={(e) => { e.preventDefault(); exec('insertUnorderedList'); }} className="p-1 hover:bg-primary/20 rounded text-foreground hover:text-primary transition-colors"><List className="w-3.5 h-3.5"/></button>
+        <div className="w-px h-3 bg-foreground/20 mx-0.5" />
+        <button onPointerDown={(e) => { e.preventDefault(); handleFontSize(-1); }} className="p-1 hover:bg-primary/20 rounded text-xs font-bold text-foreground hover:text-primary transition-colors">A-</button>
+        <button onPointerDown={(e) => { e.preventDefault(); handleFontSize(1); }} className="p-1 hover:bg-primary/20 rounded text-sm font-bold text-foreground hover:text-primary transition-colors">A+</button>
+        <div className="w-px h-3 bg-foreground/20 mx-0.5" />
+        
+        <div className="relative" ref={colorDropdownRef}>
+          <button 
+            onPointerDown={(e) => { e.preventDefault(); setColorDropdownOpen(!colorDropdownOpen); setFontDropdownOpen(false); }}
+            className="flex items-center justify-center w-6 h-6 hover:bg-primary/20 rounded transition-colors outline-none"
+            title="Text Color"
+          >
+            <Palette className="w-3.5 h-3.5 text-foreground hover:text-primary" />
+          </button>
+          
+          <AnimatePresence>
+            {colorDropdownOpen && (
+              <motion.div 
+                initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 5 }}
+                className="absolute top-full left-1/2 -translate-x-1/2 mt-1 flex gap-1 p-1 bg-background/95 border border-neon-cyan/30 z-50 shadow-[0_8px_32px_rgba(0,0,0,0.8)] rounded-lg"
+              >
+                {['#ffffff', '#00f0ff', '#b026ff', '#ffaa00', '#00ff66', '#ff0055', '#a0a0a0'].map(color => (
+                  <button 
+                    key={color}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      exec('foreColor', color);
+                      setColorDropdownOpen(false);
+                    }}
+                    className="w-5 h-5 rounded-full border border-border/50 hover:scale-110 transition-transform cursor-pointer"
+                    style={{ background: color }}
+                  />
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        <div className="w-px h-3 bg-foreground/20 mx-0.5" />
+        <div className="relative" ref={dropdownRef}>
+          <button 
+            onPointerDown={(e) => { e.preventDefault(); setFontDropdownOpen(!fontDropdownOpen); }}
+            className="flex items-center gap-1 px-2 py-1 hover:bg-primary/20 rounded text-[10px] text-foreground hover:text-primary transition-colors min-w-[60px] justify-between outline-none"
+          >
+            <span>{selectedFont}</span>
+            <ChevronDown className="w-3 h-3" />
+          </button>
+          
+          <AnimatePresence>
+            {fontDropdownOpen && (
+              <motion.div 
+                initial={{ opacity: 0, y: -5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -5 }}
+                className="absolute top-full left-0 mt-1 bg-background/95 backdrop-blur-2xl border border-neon-cyan/30 rounded flex flex-col py-1 min-w-[90px] z-[60] overflow-hidden shadow-[0_8px_32px_rgba(0,0,0,0.8)]"
+              >
+                {['Arial', 'Courier', 'Serif', 'Impact'].map(font => (
+                  <button 
+                    key={font}
+                    onPointerDown={(e) => { 
+                      e.preventDefault(); 
+                      const fontVal = font === 'Courier' ? 'Courier New' : font === 'Serif' ? 'Georgia' : font;
+                      exec('fontName', fontVal);
+                      setSelectedFont(font);
+                      setFontDropdownOpen(false);
+                    }}
+                    className="px-3 py-1.5 text-[10px] text-left hover:bg-primary/20 text-foreground hover:text-primary transition-colors outline-none"
+                  >
+                    {font}
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+      
+      <div 
+        ref={editorRef}
+        contentEditable
+        className={`flex-1 overflow-y-auto outline-none cursor-text select-text [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_b]:font-bold [&_i]:italic [&_u]:underline ${className}`}
+        style={{ ...style, wordWrap: 'break-word', whiteSpace: 'pre-wrap' }}
+        onInput={(e) => onChange(e.currentTarget.innerHTML)}
+        onBlur={(e) => {
+          // Prevent closing the editor if we are just clicking the toolbar (like the font dropdown)
+          const isToolbarClick = e.relatedTarget && e.currentTarget.parentElement?.contains(e.relatedTarget as Node);
+          if (isToolbarClick) return;
+          
+          onChange(editorRef.current?.innerHTML || '');
+          if (onBlur) onBlur(e);
+        }}
+        onKeyDown={onKeyDown}
+        onWheel={onWheel}
+        data-placeholder={placeholder}
+      />
+    </div>
+  );
+};
+
 function getCenter(n: CanvasNode) {
   const w = n.type === 'sticky' || n.type === 'image' ? (n.width || (n.type === 'image' ? 300 : STICKY_WIDTH)) : (n.width || NODE_WIDTH);
   const h = n.type === 'sticky' || n.type === 'image' ? (n.height || (n.type === 'image' ? 300 : STICKY_HEIGHT)) : (n.height || NODE_HEIGHT);
@@ -195,7 +366,7 @@ function getCenter(n: CanvasNode) {
 const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   // Find active board once to avoid repeated lookups
   const activeBoard = initialData.boards.find(b => b.id === initialData.activeBoardId) || initialData.boards[0];
-  
+
   const [boards, setBoards] = useState<CanvasBoard[]>(initialData.boards);
   const [activeBoardId, setActiveBoardId] = useState(initialData.activeBoardId);
   const [nodes, setNodes] = useState<CanvasNode[]>(activeBoard.nodes);
@@ -225,10 +396,13 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const resizeStart = useRef({ x: 0, y: 0, width: 0, height: 0 });
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
   const [editingBoardTitle, setEditingBoardTitle] = useState('');
+  const [showBoardsModal, setShowBoardsModal] = useState(false);
   const [draggingBoardId, setDraggingBoardId] = useState<string | null>(null);
+  const [hoveredBoardId, setHoveredBoardId] = useState<string | null>(null);
   const [deleteBoardTarget, setDeleteBoardTarget] = useState<string | null>(null);
   const [clearBoardTarget, setClearBoardTarget] = useState<string | null>(null);
   const [colorPickerTarget, setColorPickerTarget] = useState<string | null>(null);
+  const [textColorPickerTarget, setTextColorPickerTarget] = useState<string | null>(null);
 
   // Link label state
   const [linkLabels, setLinkLabels] = useState<CanvasLinkDB[]>(activeBoard.links || []);
@@ -241,15 +415,92 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const labelDragStart = useRef({ x: 0, y: 0, labelX: 0, labelY: 0, rotation: 0 });
   const rotateStart = useRef({ x: 0, y: 0, rotation: 0 });
 
+  // ── Undo / Redo history ──────────────────────────────────────────────
+  const MAX_HISTORY = 30;
+  const undoStack = useRef<CanvasNode[][]>([]);
+  const redoStack = useRef<CanvasNode[][]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  // Mirror nodes into a ref so callbacks can read the latest value without stale closures
+  const nodesRef = useRef<CanvasNode[]>(nodes);
+  useEffect(() => { nodesRef.current = nodes; }, [nodes]);
+
   const screenToCanvas = useCallback((cx: number, cy: number) => {
     const r = containerRef.current?.getBoundingClientRect();
     if (!r) return { x: 0, y: 0 };
     return { x: (cx - r.left - pan.x) / zoom, y: (cy - r.top - pan.y) / zoom };
   }, [pan, zoom]);
 
+  // Push current nodes onto the undo stack before a mutation
+  const pushHistory = useCallback(() => {
+    const snapshot = nodesRef.current;
+    undoStack.current = [...undoStack.current.slice(-(MAX_HISTORY - 1)), snapshot];
+    redoStack.current = [];
+    setCanUndo(true);
+    setCanRedo(false);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    if (undoStack.current.length === 0) return;
+    const prev = undoStack.current[undoStack.current.length - 1];
+    undoStack.current = undoStack.current.slice(0, -1);
+    redoStack.current = [...redoStack.current, nodesRef.current];
+    setNodes(prev);
+    setCanUndo(undoStack.current.length > 0);
+    setCanRedo(true);
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    if (redoStack.current.length === 0) return;
+    const next = redoStack.current[redoStack.current.length - 1];
+    redoStack.current = redoStack.current.slice(0, -1);
+    undoStack.current = [...undoStack.current, nodesRef.current];
+    setNodes(next);
+    setCanUndo(true);
+    setCanRedo(redoStack.current.length > 0);
+  }, []);
+
+  // Fit all nodes into the viewport
+  const handleFitToScreen = useCallback(() => {
+    if (nodes.length === 0) { setPan(DEFAULT_PAN); setZoom(DEFAULT_ZOOM); return; }
+    const el = containerRef.current;
+    if (!el) return;
+    const { clientWidth: W, clientHeight: H } = el;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    nodes.forEach(n => {
+      const w = n.width || (n.type === 'sticky' ? STICKY_WIDTH : n.type === 'image' ? 300 : NODE_WIDTH);
+      const h = n.height || (n.type === 'sticky' ? STICKY_HEIGHT : n.type === 'image' ? 300 : NODE_HEIGHT);
+      minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + w); maxY = Math.max(maxY, n.y + h);
+    });
+    const pad = 60;
+    const worldW = maxX - minX + pad * 2;
+    const worldH = maxY - minY + pad * 2;
+    const newZoom = Math.min(Math.max(0.05, Math.min(W / worldW, H / worldH)), 5);
+    setZoom(newZoom);
+    setPan({ x: (W - worldW * newZoom) / 2 - (minX - pad) * newZoom, y: (H - worldH * newZoom) / 2 - (minY - pad) * newZoom });
+  }, [nodes]);
+
+  // Duplicate selected node
+  const handleDuplicate = useCallback(() => {
+    const node = nodesRef.current.find(n => n.id === selectedNode);
+    if (!node) return;
+    pushHistory();
+    const newNode: CanvasNode = {
+      ...node,
+      id: `n${Date.now()}`,
+      x: node.x + 28,
+      y: node.y + 28,
+      imageData: undefined,
+      connections: [],
+    };
+    setNodes(prev => [...prev, newNode]);
+    setSelectedNode(newNode.id);
+  }, [selectedNode, pushHistory]);
+
   // Persist to IndexedDB on changes
   useEffect(() => {
-    const updatedBoards = boards.map(board => 
+    const updatedBoards = boards.map(board =>
       board.id === activeBoardId ? { ...board, nodes, links: linkLabels, zoom, pan, updatedAt: Date.now() } : board
     );
     saveToDb(updatedBoards, activeBoardId, nodes).catch(console.error);
@@ -274,13 +525,13 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   // Image handling functions - compress and store as Blob
   const handleImageUpload = useCallback(async (file: File, position?: { x: number; y: number }) => {
     if (!file.type.startsWith('image/')) return;
-    
+
     try {
       // Compress image and get Blob
       const { imageData, imageName, imageType, width, height } = await db.compressAndStoreImage(file);
-      
+
       const pos = position || screenToCanvas(window.innerWidth / 2, window.innerHeight / 2);
-      
+
       const n: CanvasNode = {
         id: `n${Date.now()}`,
         x: pos.x - 150,
@@ -314,7 +565,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     const handlePaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
-      
+
       for (const item of items) {
         if (item.type.startsWith('image/')) {
           const file = item.getAsFile();
@@ -325,7 +576,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         }
       }
     };
-    
+
     document.addEventListener('paste', handlePaste);
     return () => document.removeEventListener('paste', handlePaste);
   }, [handleImageUpload]);
@@ -336,7 +587,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     e.preventDefault();
     const node = nodes.find(n => n.id === nodeId);
     if (!node) return;
-    
+
     setResizing(nodeId);
     resizeStart.current = { x: e.clientX, y: e.clientY, width: node.width || 300, height: node.height || 300 };
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -361,7 +612,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     const nextBoards = persistActiveBoard();
     const newBoard = createBoard(`Board ${String(nextBoards.length + 1).padStart(2, '0')}`);
 
-    setBoards([...nextBoards, newBoard]);
+    setBoards([newBoard, ...nextBoards]);
     setActiveBoardId(newBoard.id);
     setNodes(newBoard.nodes);
     setZoom(newBoard.zoom);
@@ -409,7 +660,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     });
 
     const remainingBoards = boards.filter(b => b.id !== boardId);
-    
+
     if (remainingBoards.length === 0) {
       // Create a new empty board if deleting the last one
       const newBoard = createBoard('Board 01');
@@ -446,9 +697,9 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         }
       });
     }
-    
+
     // Update boards state - the useEffect will handle persistence
-    setBoards(prev => prev.map(b => 
+    setBoards(prev => prev.map(b =>
       b.id === boardId ? { ...b, nodes: [], updatedAt: Date.now() } : b
     ));
     if (boardId === activeBoardId) {
@@ -466,6 +717,28 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+    
+    // Smooth auto-scroll logic
+    const container = (e.currentTarget as HTMLElement).closest('.overflow-y-auto') || (e.currentTarget as HTMLElement).closest('.overflow-x-auto');
+    if (container) {
+      const scrollSpeed = 5;
+      const threshold = 60;
+      const rect = container.getBoundingClientRect();
+      
+      // Vertical scroll
+      if (container.scrollHeight > container.clientHeight) {
+        const y = e.clientY - rect.top;
+        if (y < threshold) container.scrollTop -= scrollSpeed;
+        else if (container.clientHeight - y < threshold) container.scrollTop += scrollSpeed;
+      }
+      
+      // Horizontal scroll
+      if (container.scrollWidth > container.clientWidth) {
+        const x = e.clientX - rect.left;
+        if (x < threshold) container.scrollLeft -= scrollSpeed;
+        else if (container.clientWidth - x < threshold) container.scrollLeft += scrollSpeed;
+      }
+    }
   }, []);
 
   const handleDrop = useCallback((targetBoardId: string, e: React.DragEvent) => {
@@ -490,11 +763,185 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     setDraggingBoardId(null);
   }, [draggingBoardId, boards]);
 
+  const handleExport = useCallback(async () => {
+    try {
+      const activeBoardObj = boards.find(b => b.id === activeBoardId);
+      if (!activeBoardObj) return;
+      
+      const exportNodes = await Promise.all(nodes.map(async node => {
+        let base64Image = undefined;
+        if (node.imageData) {
+          base64Image = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.readAsDataURL(node.imageData as Blob);
+          });
+        }
+        return {
+          ...node,
+          imageData: undefined
+        };
+      }));
+
+      const exportData = {
+        board: { ...activeBoardObj, nodes: exportNodes, links: linkLabels }
+      };
+
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportData));
+      const downloadAnchorNode = document.createElement('a');
+      downloadAnchorNode.setAttribute("href", dataStr);
+      downloadAnchorNode.setAttribute("download", `${activeBoardObj.title || 'MindCanvas'}_export.json`);
+      document.body.appendChild(downloadAnchorNode);
+      downloadAnchorNode.click();
+      downloadAnchorNode.remove();
+    } catch (e) {
+      console.error('Export failed', e);
+    }
+  }, [boards, activeBoardId, nodes, linkLabels]);
+
+  const handleImport = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const result = JSON.parse(ev.target?.result as string);
+        if (result.board && Array.isArray(result.board.nodes)) {
+          const importedNodes = await Promise.all(result.board.nodes.map(async (n: any) => {
+            if (n.image && n.image.startsWith('data:')) {
+              try {
+                const res = await fetch(n.image);
+                const blob = await res.blob();
+                return { ...n, imageData: blob, image: undefined };
+              } catch (err) {
+                return n;
+              }
+            }
+            return n;
+          }));
+
+          const newBoardId = generateId();
+          const importedLinks = result.board.links || [];
+          const importedZoom = result.board.zoom || 0.85;
+          const importedPan = { x: result.board.panX || 0, y: result.board.panY || 0 };
+
+          setBoards(prev => [...prev, {
+            id: newBoardId,
+            title: `${result.board.title} (Imported)`,
+            order: prev.length,
+            nodes: importedNodes,
+            links: importedLinks,
+            zoom: importedZoom,
+            pan: importedPan,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          }]);
+          setActiveBoardId(newBoardId);
+          setNodes(importedNodes);
+          setPan(importedPan);
+          setZoom(importedZoom);
+          setLinkLabels(importedLinks);
+        }
+      } catch (err) {
+        console.error('Import failed', err);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }, []);
+
   const handleDragEnd = useCallback(() => {
     setDraggingBoardId(null);
   }, []);
 
+  // Native wheel event listener for zoom to prevent trackpad pinch-to-zoom
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      // Trackpad pinches are identified by the ctrlKey
+      const isPinch = e.ctrlKey;
+
+      // Check if mouse is directly over an input/textarea/contenteditable
+      const isInputHovered = e.target instanceof HTMLElement && 
+        (e.target.tagName.toLowerCase() === 'textarea' || e.target.tagName.toLowerCase() === 'input' || e.target.isContentEditable);
+      
+      // Check if an input/textarea currently has focus (user is editing)
+      const isEditing = document.activeElement instanceof HTMLElement && 
+        (document.activeElement.tagName.toLowerCase() === 'textarea' || document.activeElement.tagName.toLowerCase() === 'input' || document.activeElement.isContentEditable);
+
+      // ALWAYS prevent native page scaling on pinch.
+      // For regular scrolling, allow it ONLY if hovering an input.
+      if (isPinch || !isInputHovered) {
+        e.preventDefault();
+      }
+
+      // Stop custom canvas zoom if we are editing or hovering an input
+      if (isInputHovered || isEditing) {
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      // Trackpads fire many small deltas (e.g. 1 to 15).
+      // Mouse wheels fire few very large deltas (e.g. 100 or 120 per notch).
+      // Clamping to 24 ensures the trackpad feel is completely unchanged, 
+      // while taming the aggressive jumps of a standard mouse wheel.
+      const normalizedDelta = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 24);
+
+      setZoom(prevZoom => {
+        // Use exponential zooming for a smooth, natural feel based on actual scroll distance
+        const zoomSensitivity = 0.007;
+        const zoomMultiplier = Math.exp(-normalizedDelta * zoomSensitivity);
+
+        // Expanded limits: zoom out to 5% (0.05) and zoom in to 500% (5)
+        const newZoom = Math.max(0.05, Math.min(5, prevZoom * zoomMultiplier));
+        const scale = newZoom / prevZoom;
+
+        setPan(prevPan => ({
+          x: mx - scale * (mx - prevPan.x),
+          y: my - scale * (my - prevPan.y)
+        }));
+
+        return newZoom;
+      });
+    };
+
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
+  }, []);
+
   const getXY = (e: React.PointerEvent) => ({ x: e.clientX, y: e.clientY });
+
+  const handleCanvasDoubleClick = useCallback((e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('[data-node-id]') || (e.target as HTMLElement).closest('[data-link-label]')) {
+      return;
+    }
+
+    const pos = screenToCanvas(e.clientX, e.clientY);
+
+    if (activeTool === 'select') {
+      pushHistory();
+      const n: CanvasNode = {
+        id: `n${Date.now()}`,
+        x: pos.x - NODE_WIDTH / 2,
+        y: pos.y - NODE_HEIGHT / 2,
+        content: 'New Node',
+        type: 'idea',
+        connections: [],
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
+      };
+      setNodes(prev => [...prev, n]);
+      setSelectedNode(n.id);
+      setInlineEditId(n.id);
+      setInlineEditText('New Node');
+      setActiveTool('select');
+    }
+  }, [activeTool, screenToCanvas]);
 
   // Canvas background pointer down
   const handleCanvasPointerDown = useCallback((e: React.PointerEvent) => {
@@ -503,10 +950,32 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     const { x, y } = getXY(e);
     const target = e.target as HTMLElement;
 
+    // Force blur any active inputs to trigger their save handlers (auto-save)
+    // if we click outside of them, since we might call e.preventDefault() later.
+    if (document.activeElement instanceof HTMLElement &&
+      (document.activeElement.tagName.toLowerCase() === 'input' || 
+       document.activeElement.tagName.toLowerCase() === 'textarea' || 
+       document.activeElement.isContentEditable)) {
+      if (document.activeElement !== target && !document.activeElement.contains(target)) {
+        document.activeElement.blur();
+      }
+    }
+
     // Check if we clicked on a node element
     const nodeEl = target.closest('[data-node-id]');
     if (nodeEl) {
       const nodeId = nodeEl.getAttribute('data-node-id')!;
+
+      // Allow native text selection and cursor placement inside inputs and rich text editors
+      const isInput = target.tagName.toLowerCase() === 'input' || 
+                      target.tagName.toLowerCase() === 'textarea' || 
+                      target.isContentEditable || 
+                      target.closest('[contenteditable]');
+      if (isInput) {
+        e.stopPropagation();
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
 
@@ -544,6 +1013,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     if (activeTool === 'add') {
       e.preventDefault();
       const pos = screenToCanvas(x, y);
+      pushHistory();
       const n: CanvasNode = {
         id: `n${Date.now()}`,
         x: pos.x - NODE_WIDTH / 2,
@@ -558,11 +1028,13 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setSelectedNode(n.id);
       setInlineEditId(n.id);
       setInlineEditText('New Node');
+      setActiveTool('select');
       return;
     }
     if (activeTool === 'sticky') {
       e.preventDefault();
       const pos = screenToCanvas(x, y);
+      pushHistory();
       const n: CanvasNode = {
         id: `n${Date.now()}`,
         x: pos.x - STICKY_WIDTH / 2,
@@ -578,17 +1050,42 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setSelectedNode(n.id);
       setInlineEditId(n.id);
       setInlineEditText('New Sticky');
+      setActiveTool('select');
+      return;
+    }
+    if (activeTool === 'text') {
+      e.preventDefault();
+      const pos = screenToCanvas(x, y);
+      pushHistory();
+      const n: CanvasNode = {
+        id: `n${Date.now()}`,
+        x: pos.x - NODE_WIDTH / 2,
+        y: pos.y - NODE_HEIGHT / 2,
+        content: 'New Text',
+        type: 'text',
+        connections: [],
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
+        color: 'hsl(var(--foreground))',
+      };
+      setNodes(prev => [...prev, n]);
+      setSelectedNode(n.id);
+      setInlineEditId(n.id);
+      setInlineEditText('New Text');
+      setActiveTool('select');
       return;
     }
     if (activeTool === 'image') {
-      // Trigger file upload dialog
       fileInputRef.current?.click();
+      setActiveTool('select');
       return;
     }
     if (activeTool === 'connect') {
       setConnectingFrom(null);
       return;
     }
+
+    // Always pan on single click
 
     // Select tool: pan
     setIsPanning(true);
@@ -609,7 +1106,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setNodes(prev => prev.map(n => n.id === draggingNode ? { ...n, x: nodeStart.current.x + dx, y: nodeStart.current.y + dy } : n));
       return;
     }
-    
+
     // Handle resizing
     if (resizing) {
       const dx = (x - resizeStart.current.x) / zoom;
@@ -635,7 +1132,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       setLinkLabels(prev => prev.map(l => l.id === rotatingLabel ? { ...l, rotation: newRotation } : l));
       return;
     }
-    
+
     if (!isPanning) return;
     const dx = x - lastPos.current.x;
     const dy = y - lastPos.current.y;
@@ -644,12 +1141,14 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   }, [isPanning, draggingNode, zoom, resizing, draggingLabel, rotatingLabel, linkLabels, pan]);
 
   const handlePointerUp = useCallback(() => {
+    // Commit drag/resize: push a history snapshot before the position is finalised
+    if (draggingNode || resizing) pushHistory();
     setIsPanning(false);
     setDraggingNode(null);
     setResizing(null);
     setDraggingLabel(null);
     setRotatingLabel(null);
-  }, []);
+  }, [draggingNode, resizing, pushHistory]);
 
   const handleNodeDoubleClick = useCallback((e: React.MouseEvent, nodeId: string) => {
     e.stopPropagation();
@@ -662,6 +1161,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   }, [nodes]);
 
   const handleDeleteNode = (id: string) => {
+    pushHistory();
     // Use functional updates to avoid stale closure issues
     setNodes(currentNodes => {
       const node = currentNodes.find(n => n.id === id);
@@ -671,24 +1171,24 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           URL.revokeObjectURL(url);
         }
       }
-      
+
       const filteredNodes = currentNodes
         .filter(n => n.id !== id)
         .map(n => ({ ...n, connections: n.connections.filter(c => c !== id) }));
-      
+
       // Update boards state to reflect the deletion
-      setBoards(prev => prev.map(board => 
-        board.id === activeBoardId 
+      setBoards(prev => prev.map(board =>
+        board.id === activeBoardId
           ? { ...board, nodes: filteredNodes, updatedAt: Date.now() }
           : board
       ));
-      
+
       return filteredNodes;
     });
 
     // Also remove orphaned link labels that reference this node
     setLinkLabels(prev => prev.filter(l => l.fromNode !== id && l.toNode !== id));
-    
+
     setDeleteTarget(null);
     setSelectedNode(null);
     setSelectedLinkLabel(null);
@@ -704,8 +1204,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     if (inlineEditText.trim()) {
       // Update both states for persistence
       setNodes(prev => prev.map(n => n.id === nodeId ? { ...n, content: inlineEditText } : n));
-      setBoards(prev => prev.map(board => 
-        board.id === activeBoardId 
+      setBoards(prev => prev.map(board =>
+        board.id === activeBoardId
           ? { ...board, nodes: board.nodes.map(n => n.id === nodeId ? { ...n, content: inlineEditText } : n), updatedAt: Date.now() }
           : board
       ));
@@ -713,8 +1213,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       // Deletion when node content is cleared - use functional update to avoid stale closure
       setNodes(currentNodes => {
         const filteredNodes = currentNodes.filter(n => n.id !== nodeId);
-        setBoards(prev => prev.map(board => 
-          board.id === activeBoardId 
+        setBoards(prev => prev.map(board =>
+          board.id === activeBoardId
             ? { ...board, nodes: filteredNodes, updatedAt: Date.now() }
             : board
         ));
@@ -763,22 +1263,41 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     e.stopPropagation();
     const label = linkLabels.find(l => l.id === labelId);
     if (!label) return;
-    
+
     setDraggingLabel(labelId);
     setSelectedLinkLabel(labelId);
     setSelectedNode(null); // Deselect node when selecting label
-    labelDragStart.current = { x: e.clientX, y: e.clientY, labelX: label.labelX, labelY: label.labelY };
+    labelDragStart.current = { x: e.clientX, y: e.clientY, labelX: label.labelX, labelY: label.labelY, rotation: label.rotation ?? 0 };
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   };
+
+  // Global keyboard: Ctrl+Z undo, Ctrl+Y/Ctrl+Shift+Z redo, Ctrl+D duplicate
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      const isEditing = document.activeElement instanceof HTMLElement &&
+        (document.activeElement.tagName.toLowerCase() === 'input' ||
+         document.activeElement.tagName.toLowerCase() === 'textarea' ||
+         document.activeElement.isContentEditable);
+      if (isEditing) return;
+
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo(); }
+        else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) { e.preventDefault(); handleRedo(); }
+        else if (e.key === 'd') { e.preventDefault(); handleDuplicate(); }
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, [handleUndo, handleRedo, handleDuplicate]);
 
   // Handle rotating via keyboard when label is selected
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!selectedLinkLabel) return;
-      
+
       // Ignore if typing in input
       if (editingLinkLabel) return;
-      
+
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         setLinkLabels(prev => prev.map(l => l.id === selectedLinkLabel ? { ...l, rotation: (l.rotation - 15 + 360) % 360 } : l));
@@ -787,7 +1306,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         setLinkLabels(prev => prev.map(l => l.id === selectedLinkLabel ? { ...l, rotation: (l.rotation + 15) % 360 } : l));
       }
     };
-    
+
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedLinkLabel, editingLinkLabel]);
@@ -796,7 +1315,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     e.stopPropagation();
     const label = linkLabels.find(l => l.id === labelId);
     if (!label) return;
-    
+
     setRotatingLabel(labelId);
     setSelectedLinkLabel(labelId);
     rotateStart.current = { x: e.clientX, y: e.clientY, rotation: label.rotation };
@@ -822,6 +1341,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     { tool: 'select', icon: MousePointer, label: 'Move' },
     { tool: 'add', icon: Type, label: 'Node' },
     { tool: 'sticky', icon: StickyNote, label: 'Sticky' },
+    { tool: 'text', icon: AlignLeft, label: 'Text' },
     { tool: 'image', icon: Image, label: 'Image' },
     { tool: 'connect', icon: Link, label: 'Arrow' },
     { tool: 'unlink', icon: Unlink, label: 'Unlink' },
@@ -835,19 +1355,28 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           <h1 className="text-xl sm:text-3xl font-bold text-foreground">Mind <span className="neon-text">Canvas</span></h1>
           <p className="text-muted-foreground text-[10px] sm:text-sm">{activeBoardTitle} • click to create • drag to move • double-click to edit</p>
         </div>
-        <div className="flex items-center gap-1 self-start">
-          <button onClick={() => setZoom(z => Math.max(0.15, z - 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomOut className="w-3.5 h-3.5" /></button>
-          <span className="text-[10px] text-muted-foreground w-9 text-center">{Math.round(zoom * 100)}%</span>
-          <button onClick={() => setZoom(z => Math.min(3, z + 0.15))} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><ZoomIn className="w-3.5 h-3.5" /></button>
-          <button onClick={() => { setZoom(DEFAULT_ZOOM); setPan(DEFAULT_PAN); }} className="w-7 h-7 glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"><Maximize2 className="w-3.5 h-3.5" /></button>
-        </div>
+
       </div>
 
-      <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide">
+      <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide w-full max-w-[calc(100vw-120px)]">
+        <button
+          onClick={() => setShowBoardsModal(true)}
+          className="flex-shrink-0 glass-panel flex items-center gap-1.5 whitespace-nowrap border-primary/30 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10"
+        >
+          <List className="h-3.5 w-3.5" />
+          All Boards
+        </button>
+        <button
+          onClick={handleCreateBoard}
+          className="flex-shrink-0 glass-panel flex items-center gap-1.5 whitespace-nowrap border-dashed border-primary/30 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10 mr-2"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New board
+        </button>
         {boards.map(board => (
-          <div 
-            key={board.id} 
-            className={`relative ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
+          <div
+            key={board.id}
+            className={`relative flex-shrink-0 ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
             draggable
             onDragStart={(e) => handleDragStart(board.id, e)}
             onDragOver={handleDragOver}
@@ -882,13 +1411,6 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
             </div>
           </div>
         ))}
-        <button
-          onClick={handleCreateBoard}
-          className="glass-panel flex items-center gap-1.5 whitespace-nowrap border-dashed border-primary/30 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New board
-        </button>
       </div>
 
       {/* Toolbar */}
@@ -896,15 +1418,33 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         {tools.map(({ tool, icon: Icon, label }) => (
           <button key={tool}
             onClick={() => { setActiveTool(tool); setConnectingFrom(null); }}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
-              activeTool === tool
-                ? 'bg-primary/20 border border-primary/40 text-primary shadow-[0_0_10px_hsla(185,80%,55%,0.2)]'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-transparent'
-            }`}>
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${activeTool === tool
+              ? 'bg-primary/20 border border-primary/40 text-primary shadow-[0_0_10px_hsla(185,80%,55%,0.2)]'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-transparent'
+              }`}>
             <Icon className="w-3.5 h-3.5" />
             <span>{label}</span>
           </button>
         ))}
+        {/* Undo / Redo / Fit / Duplicate buttons */}
+        <div className="flex items-center gap-0.5 ml-1 pl-2 border-l border-glass-border">
+          <button
+            onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"
+            className="w-7 h-7 rounded-lg flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-transparent"
+          ><Undo2 className="w-3.5 h-3.5" /></button>
+          <button
+            onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"
+            className="w-7 h-7 rounded-lg flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-transparent"
+          ><Redo2 className="w-3.5 h-3.5" /></button>
+          <button
+            onClick={handleFitToScreen} title="Fit to screen"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-neon-cyan hover:bg-neon-cyan/10 border border-transparent hover:border-neon-cyan/20 transition-all"
+          ><Maximize className="w-3.5 h-3.5" /></button>
+          <button
+            onClick={handleDuplicate} disabled={!selectedNode} title="Duplicate node (Ctrl+D)"
+            className="w-7 h-7 rounded-lg flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed text-muted-foreground hover:text-neon-purple hover:bg-neon-purple/10 border border-transparent hover:border-neon-purple/20"
+          ><Copy className="w-3.5 h-3.5" /></button>
+        </div>
         {/* Clear and Delete board buttons in toolbar */}
         <button
           onClick={() => activeBoardId && setClearBoardTarget(activeBoardId)}
@@ -933,24 +1473,14 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           touchAction: 'none',
           cursor: activeTool === 'add' || activeTool === 'sticky' ? 'crosshair'
             : activeTool === 'connect' ? (connectingFrom ? 'cell' : 'crosshair')
-            : activeTool === 'unlink' ? 'pointer'
-            : isPanning ? 'grabbing' : draggingNode ? 'move' : 'grab',
+              : activeTool === 'unlink' ? 'pointer'
+                : isPanning ? 'grabbing' : draggingNode ? 'move' : 'grab',
         }}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
-        onWheel={(e) => {
-          e.preventDefault();
-          const rect = containerRef.current?.getBoundingClientRect();
-          if (!rect) return;
-          const mx = e.clientX - rect.left;
-          const my = e.clientY - rect.top;
-          const newZoom = Math.max(0.15, Math.min(3, zoom + (e.deltaY > 0 ? -0.08 : 0.08)));
-          const scale = newZoom / zoom;
-          setPan(p => ({ x: mx - scale * (mx - p.x), y: my - scale * (my - p.y) }));
-          setZoom(newZoom);
-        }}
+        onDoubleClick={handleCanvasDoubleClick}
       >
         {/* Infinite grid */}
         <div className="absolute inset-0 pointer-events-none" style={{
@@ -971,25 +1501,25 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            
+
             {/* Purple glow filter */}
             <filter id="cGlowPurple" x="-50%" y="-50%" width="200%" height="200%">
               <feGaussianBlur stdDeviation="3" result="b" />
-              <feFlood floodColor="hsl(290,100%,56%)" floodOpacity="0.5" result="color"/>
-              <feComposite in="color" in2="b" operator="in" result="glow"/>
+              <feFlood floodColor="hsl(290,100%,56%)" floodOpacity="0.5" result="color" />
+              <feComposite in="color" in2="b" operator="in" result="glow" />
               <feMerge>
                 <feMergeNode in="glow" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            
+
             {/* Animated dash pattern for marching ants */}
             <linearGradient id="dataFlowGradient" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="hsl(185,100%,50%)" stopOpacity="0.2" />
               <stop offset="50%" stopColor="hsl(185,100%,50%)" stopOpacity="1" />
               <stop offset="100%" stopColor="hsl(185,100%,50%)" stopOpacity="0.2" />
             </linearGradient>
-            
+
             <marker id="ah" markerWidth="12" markerHeight="10" refX="10" refY="5" orient="auto">
               <path d="M 0 0 L 12 5 L 0 10 z" fill="hsl(185,100%,50%)" />
             </marker>
@@ -1011,30 +1541,30 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                   <g key={`${node.id}-${cid}`}>
                     {/* Outer glow */}
                     <path d={curvePath(from, to)}
-                      stroke="hsl(185,100%,50%,0.15)" strokeWidth={8} fill="none" 
+                      stroke="hsl(185,100%,50%,0.15)" strokeWidth={8} fill="none"
                       style={{ filter: 'blur(4px)' }}
                     />
                     {/* Main animated line - marching ants */}
-                    <path 
+                    <path
                       d={curvePath(from, to)}
-                      stroke="hsl(185,100%,50%,0.6)" 
-                      strokeWidth={2} 
-                      fill="none" 
-                      markerEnd="url(#ah)" 
+                      stroke="hsl(185,100%,50%,0.6)"
+                      strokeWidth={2}
+                      fill="none"
+                      markerEnd="url(#ah)"
                       filter="url(#cGlow)"
                       strokeDasharray="8 4"
                       className="data-flow-line"
                     />
                     {/* Traveling pulse effect */}
-                    <path 
+                    <path
                       d={curvePath(from, to)}
-                      stroke="hsl(185,100%,80%,0.8)" 
-                      strokeWidth={1.5} 
-                      fill="none" 
+                      stroke="hsl(185,100%,80%,0.8)"
+                      strokeWidth={1.5}
+                      fill="none"
                       strokeDasharray="2 10"
                       className="data-flow-pulse"
                     />
-                    
+
                     {/* Clickable hit area for unlinking */}
                     <path d={curvePath(from, to)}
                       stroke="transparent" strokeWidth={14} fill="none"
@@ -1043,24 +1573,24 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     />
 
                     {/* Clickable area for adding label - double click to add label */}
-                    <path 
+                    <path
                       d={curvePath(from, to)}
                       stroke={hoveredArrow === `${node.id}-${cid}` ? 'hsl(185,100%,50%,0.25)' : 'hsl(185,100%,50%,0.06)'}
-                      strokeWidth={24} 
+                      strokeWidth={24}
                       fill="none"
-                      style={{ 
-                        cursor: 'pointer', 
+                      style={{
+                        cursor: 'pointer',
                         pointerEvents: activeTool === 'select' ? 'stroke' : 'none',
                         transition: 'stroke 0.15s',
                       }}
                       onMouseEnter={() => setHoveredArrow(`${node.id}-${cid}`)}
                       onMouseLeave={() => setHoveredArrow(null)}
-                      onDoubleClick={(e) => { 
-                        e.stopPropagation(); 
-                        addLinkLabel(node.id, cid, (from.x + to.x) / 2, (from.y + to.y) / 2); 
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        addLinkLabel(node.id, cid, (from.x + to.x) / 2, (from.y + to.y) / 2);
                       }}
                     />
-                    
+
                     {/* Unlink indicator on hover */}
                     {activeTool === 'unlink' && (
                       <circle cx={(from.x + to.x) / 2} cy={(from.y + to.y) / 2} r={8}
@@ -1074,10 +1604,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
             {/* Connection preview with animated dash */}
             {connectPreview && (
               <path d={curvePath(connectPreview.from, connectPreview.to)}
-                stroke="hsl(185,100%,50%,0.3)" 
-                strokeWidth={2} 
-                strokeDasharray="6 3" 
-                fill="none" 
+                stroke="hsl(185,100%,50%,0.3)"
+                strokeWidth={2}
+                strokeDasharray="6 3"
+                fill="none"
                 markerEnd="url(#ahP)"
                 className="data-flow-line"
                 style={{ animationDirection: 'reverse' }}
@@ -1094,16 +1624,16 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
             const fromNode = nodes.find(n => n.id === label.fromNode);
             const toNode = nodes.find(n => n.id === label.toNode);
             if (!fromNode || !toNode) return null;
-            
+
             const fromCenter = getCenter(fromNode);
             const toCenter = getCenter(toNode);
             const from = getEdgePoint(fromNode, toCenter);
             const to = getEdgePoint(toNode, fromCenter);
-            
+
             // Update label position to stay on the curve if nodes move
             const midX = (from.x + to.x) / 2;
             const midY = (from.y + to.y) / 2;
-            
+
             return (
               <div
                 key={label.id}
@@ -1118,7 +1648,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                 onPointerDown={(e) => handleLabelPointerDown(e, label.id)}
               >
                 {/* Label background */}
-                <div 
+                <div
                   className={`px-2 py-1 rounded-md backdrop-blur-sm transition-all ${isSelected ? 'shadow-lg' : ''}`}
                   style={{
                     background: 'rgba(0,0,0,0.6)',
@@ -1143,7 +1673,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       onClick={(e) => e.stopPropagation()}
                     />
                   ) : (
-                    <span 
+                    <span
                       onDoubleClick={(e) => { e.stopPropagation(); setEditingLinkLabel(label.id); setLinkLabelText(label.label); }}
                     >
                       {label.label}
@@ -1163,7 +1693,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     >
                       <RotateCw className="w-4 h-4 text-neon-cyan" />
                     </div>
-                    
+
                     {/* Font size controls */}
                     <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 flex gap-1">
                       <button
@@ -1224,23 +1754,17 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       boxShadow: sel ? `0 0 30px ${c.glow}` : '0 8px 24px rgba(0,0,0,0.3)',
                     }}
                   >
-                    {(node.imageData || node.image) && (
-                      <img 
-                        src={db.getImageURL(node.imageData || node.image) || ''} 
-                        alt={node.imageName || 'Image'} 
+                    {node.imageData && (
+                      <img
+                        src={db.getImageURL(node.imageData) || ''}
+                        alt={node.imageName || 'Image'}
                         className="w-full h-full"
                         style={{ pointerEvents: 'none', objectFit: 'fill' }}
-                        onError={(e) => {
-                          // Fallback for legacy base64 images
-                          if (node.image && node.image.startsWith('data:')) {
-                            (e.target as HTMLImageElement).src = node.image;
-                          }
-                        }}
                       />
                     )}
                     {/* Resize handle */}
                     {sel && (
-                      <div 
+                      <div
                         className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize"
                         style={{
                           background: 'linear-gradient(135deg, transparent 50%, hsl(var(--primary) / 0.6) 50%)',
@@ -1262,7 +1786,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     }}>
                     {/* Resize handle for sticky */}
                     {sel && (
-                      <div 
+                      <div
                         className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize"
                         style={{
                           background: 'linear-gradient(135deg, transparent 50%, hsl(0,70%,50%) 50%)',
@@ -1279,52 +1803,65 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     </div>
                     <div className="flex h-full flex-col p-4 pt-6">
                       {editing ? (
-                        <textarea autoFocus value={inlineEditText}
-                          onChange={(e) => setInlineEditText(e.target.value)}
+                        <RichTextEditor
+                          autoFocus 
+                          value={inlineEditText}
+                          onChange={(val: string) => setInlineEditText(val)}
                           onBlur={() => handleInlineEditSave(node.id)}
-                          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleInlineEditSave(node.id); } if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                          onKeyDown={(e: any) => { if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                          onWheel={(e: any) => e.stopPropagation()}
                           className="flex-1 resize-none bg-transparent border-none text-sm font-medium leading-relaxed outline-none placeholder:text-foreground/45"
                           style={{ color: c.text }} placeholder="Write something..." />
                       ) : (
                         <>
-                          <p className="flex-1 overflow-hidden whitespace-pre-wrap break-words text-sm font-medium leading-relaxed" style={{ color: c.text }}>
-                            {node.content || 'Double-click to edit'}
-                          </p>
+                          <div 
+                            className="flex-1 overflow-hidden whitespace-pre-wrap break-words text-sm font-medium leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_b]:font-bold [&_i]:italic [&_u]:underline" 
+                            style={{ color: c.text }}
+                            dangerouslySetInnerHTML={{ __html: node.content || 'Double-click to edit' }}
+                          />
                         </>
                       )}
                     </div>
                   </div>
                 ) : (
-                  <div className={`rounded-xl px-4 py-3 backdrop-blur-sm ${sel ? 'ring-1 ring-primary/50' : ''}`}
+                  <div className={`rounded-xl px-4 py-3 backdrop-blur-sm ${sel && node.type !== 'text' ? 'ring-1 ring-primary/50' : ''}`}
                     style={{
-                      background: c.bg, border: `1px solid ${c.border}`,
+                      background: node.type === 'text' ? 'transparent' : c.bg, 
+                      border: node.type === 'text' ? 'none' : `1px solid ${c.border}`,
                       minHeight: node.height || NODE_HEIGHT,
-                      boxShadow: sel ? `0 0 25px ${c.glow}` : undefined,
+                      boxShadow: sel && node.type !== 'text' ? `0 0 25px ${c.glow}` : undefined,
                     }}>
+
                     {/* Resize handle for regular nodes */}
                     {sel && (
-                      <div 
+                      <div
                         className="absolute bottom-0 right-0 w-3 h-3 cursor-se-resize"
                         style={{
-                          background: `linear-gradient(135deg, transparent 50%, ${c.text} 50%)`,
+                          background: `linear-gradient(135deg, transparent 50%, ${node.color || c.text} 50%)`,
                           opacity: 0.5,
                         }}
                         onPointerDown={(e) => handleResizeStart(e, node.id)}
                       />
                     )}
                     {editing ? (
-                      <input autoFocus value={inlineEditText}
-                        onChange={(e) => setInlineEditText(e.target.value)}
+                      <RichTextEditor
+                        autoFocus
+                        value={inlineEditText}
+                        onChange={(val: string) => setInlineEditText(val)}
                         onBlur={() => handleInlineEditSave(node.id)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') handleInlineEditSave(node.id); if (e.key === 'Escape') handleInlineEditSave(node.id); }}
-                        className="w-full bg-transparent border-none text-sm font-medium outline-none"
-                        style={{ color: c.text }} placeholder="Type your idea..." />
+                        onKeyDown={(e: any) => { if (e.key === 'Escape') handleInlineEditSave(node.id); }}
+                        onWheel={(e: any) => e.stopPropagation()}
+                        className="w-full bg-transparent border-none text-sm font-medium leading-relaxed outline-none placeholder:text-foreground/45"
+                        style={{ color: node.color || c.text }} placeholder="Type your idea..."
+                      />
                     ) : (
                       <>
-                        <p className="text-sm font-medium whitespace-pre-wrap break-words" style={{ color: c.text }}>
-                          {node.content || 'Double-click to edit'}
-                        </p>
-                        <p className="text-[10px] mt-1 opacity-60" style={{ color: c.text }}>{node.type}</p>
+                        <div 
+                          className="w-full h-full overflow-hidden whitespace-pre-wrap break-words text-sm font-medium leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_b]:font-bold [&_i]:italic [&_u]:underline" 
+                          style={{ color: node.color || c.text }}
+                          dangerouslySetInnerHTML={{ __html: node.content || 'Double-click to edit' }}
+                        />
+                        {node.type !== 'text' && <p className="text-[10px] mt-1 opacity-60" style={{ color: node.color || c.text }}>{node.type}</p>}
                       </>
                     )}
                   </div>
@@ -1336,7 +1873,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                     className="absolute -top-10 left-1/2 -translate-x-1/2 flex gap-1 z-30">
                     {sticky && (
                       <>
-                        <button onPointerDown={(e) => { e.stopPropagation(); setColorPickerTarget(node.id); setStickyColorInput(node.color?.includes('rgba') ? node.color.match(/rgba?\([^)]+\)/)?.[0] || '' : ''); }}
+                        <button onPointerDown={(e) => { e.stopPropagation(); setColorPickerTarget(node.id); }}
                           className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"
                           title="Change color"
                         >
@@ -1350,11 +1887,39 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                         </button>
                       </>
                     )}
-                    {(isImage && (node.imageData || node.image)) && (
-                      <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: db.getImageURL(node.imageData || node.image) || '', name: node.imageName || 'Image', isBlob: !!node.imageData }); }}
+                    {node.type === 'text' && (
+                      <div className="relative">
+                        <button onPointerDown={(e) => { e.stopPropagation(); setTextColorPickerTarget(textColorPickerTarget === node.id ? null : node.id); }} className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary" title="Change color">
+                          <Palette className="w-3 h-3" />
+                        </button>
+                        <AnimatePresence>
+                          {textColorPickerTarget === node.id && (
+                            <motion.div 
+                              initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 5 }}
+                              className="absolute top-full left-1/2 -translate-x-1/2 mt-1 flex gap-1 p-1 bg-background/95 border border-neon-cyan/30 z-50 shadow-[0_8px_32px_rgba(0,0,0,0.8)] rounded-lg"
+                            >
+                              {['hsl(var(--foreground))', 'hsl(var(--neon-cyan))', 'hsl(var(--neon-purple))', 'hsl(var(--neon-amber))', 'hsl(var(--neon-green))'].map(color => (
+                                <button 
+                                  key={color}
+                                  onPointerDown={(e) => {
+                                    e.stopPropagation();
+                                    setNodes(prev => prev.map(n => n.id === node.id ? { ...n, color } : n));
+                                    setTextColorPickerTarget(null);
+                                  }}
+                                  className="w-5 h-5 rounded-full border border-border/50 hover:scale-110 transition-transform cursor-pointer"
+                                  style={{ background: color }}
+                                />
+                              ))}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
+                    {(isImage && node.imageData) && (
+                      <button onPointerDown={(e) => { e.stopPropagation(); setViewImage({ content: db.getImageURL(node.imageData) || '', name: node.imageName || 'Image', isBlob: !!node.imageData }); }}
                         className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Eye className="w-3 h-3" /></button>
                     )}
-                    {!isImage && !sticky && (
+                    {!isImage && !sticky && node.type !== 'text' && (
                       <button onPointerDown={(e) => { e.stopPropagation(); setEditingNode(node); setEditContent(node.content); setEditType(node.type); }}
                         className="w-7 h-7 rounded-lg glass-panel flex items-center justify-center text-muted-foreground hover:text-primary"><Edit3 className="w-3 h-3" /></button>
                     )}
@@ -1367,20 +1932,152 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
           })}
         </div>
 
-        {/* Minimap */}
-        <div className="absolute bottom-2 right-2 w-28 h-20 glass-panel overflow-hidden opacity-50 hover:opacity-100 transition-opacity hidden sm:block pointer-events-none">
-          <svg viewBox="-100 -100 1200 800" className="w-full h-full">
-            {nodes.map(node => (
-              <rect key={node.id} x={node.x} y={node.y}
-                width={node.type === 'sticky' ? 12 : 8} height={node.type === 'sticky' ? 10 : 5}
-                fill={nodeColors[node.type]?.text || '#666'} rx={1} opacity={0.8} />
-            ))}
-            <rect x={-pan.x / zoom} y={-pan.y / zoom}
-              width={(containerRef.current?.clientWidth || 800) / zoom}
-              height={(containerRef.current?.clientHeight || 500) / zoom}
-              fill="none" stroke="hsla(185,80%,55%,0.4)" strokeWidth={3} rx={2} />
-          </svg>
-        </div>
+        {/* Interactive Minimap */}
+        {(() => {
+          const MMAP_W = 148;
+          const MMAP_H = 100;
+          const containerW = containerRef.current?.clientWidth || 800;
+          const containerH = containerRef.current?.clientHeight || 500;
+
+          // Compute bounding box of all nodes + viewport
+          const vpLeft = -pan.x / zoom;
+          const vpTop = -pan.y / zoom;
+          const vpRight = vpLeft + containerW / zoom;
+          const vpBottom = vpTop + containerH / zoom;
+
+          let minX = vpLeft, maxX = vpRight, minY = vpTop, maxY = vpBottom;
+          nodes.forEach(n => {
+            const w = n.type === 'sticky' || n.type === 'image' ? (n.width || (n.type === 'image' ? 300 : STICKY_WIDTH)) : (n.width || NODE_WIDTH);
+            const h = n.type === 'sticky' || n.type === 'image' ? (n.height || (n.type === 'image' ? 300 : STICKY_HEIGHT)) : (n.height || NODE_HEIGHT);
+            if (n.x < minX) minX = n.x;
+            if (n.y < minY) minY = n.y;
+            if (n.x + w > maxX) maxX = n.x + w;
+            if (n.y + h > maxY) maxY = n.y + h;
+          });
+
+          const padding = 60;
+          minX -= padding; minY -= padding; maxX += padding; maxY += padding;
+          const worldW = maxX - minX || 1;
+          const worldH = maxY - minY || 1;
+
+          // Scale factors canvas-world -> minimap pixels
+          const scaleX = MMAP_W / worldW;
+          const scaleY = MMAP_H / worldH;
+
+          // Convert canvas-world coords to minimap pixel coords
+          const toMM = (cx: number, cy: number) => ({
+            x: (cx - minX) * scaleX,
+            y: (cy - minY) * scaleY,
+          });
+
+          const vpMM = toMM(vpLeft, vpTop);
+          const vpMMW = (containerW / zoom) * scaleX;
+          const vpMMH = (containerH / zoom) * scaleY;
+
+          // Click/drag on minimap: jump canvas to that world position
+          const mmPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+            e.stopPropagation();
+            e.preventDefault();
+            (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+
+            const rect = e.currentTarget.getBoundingClientRect();
+            const px = e.clientX - rect.left;
+            const py = e.clientY - rect.top;
+            // Convert minimap pixel -> world canvas coords
+            const worldX = px / scaleX + minX;
+            const worldY = py / scaleY + minY;
+            // Center viewport on that world point
+            setPan({
+              x: -(worldX - containerW / zoom / 2) * zoom,
+              y: -(worldY - containerH / zoom / 2) * zoom,
+            });
+          };
+
+          const mmPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+            if (e.buttons !== 1) return;
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const px = e.clientX - rect.left;
+            const py = e.clientY - rect.top;
+            const worldX = px / scaleX + minX;
+            const worldY = py / scaleY + minY;
+            setPan({
+              x: -(worldX - containerW / zoom / 2) * zoom,
+              y: -(worldY - containerH / zoom / 2) * zoom,
+            });
+          };
+
+          return (
+            <div
+              className="absolute bottom-3 right-3 hidden sm:block"
+              style={{ width: MMAP_W, height: MMAP_H, zIndex: 20 }}
+            >
+              {/* Glass panel bg */}
+              <div
+                className="absolute inset-0 rounded-lg"
+                style={{
+                  background: 'rgba(0,0,0,0.55)',
+                  border: '1px solid hsla(185,80%,55%,0.25)',
+                  backdropFilter: 'blur(8px)',
+                  boxShadow: '0 4px 24px rgba(0,0,0,0.5)',
+                }}
+              />
+              {/* Label */}
+              <div
+                className="absolute top-1 left-2 text-[8px] font-mono pointer-events-none"
+                style={{ color: 'hsla(185,80%,55%,0.5)', letterSpacing: '0.05em', zIndex: 2 }}
+              >
+                MINIMAP
+              </div>
+              <svg
+                width={MMAP_W}
+                height={MMAP_H}
+                style={{ display: 'block', borderRadius: 8, cursor: 'crosshair', position: 'relative', zIndex: 1 }}
+                onPointerDown={mmPointerDown}
+                onPointerMove={mmPointerMove}
+                onPointerUp={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Node dots */}
+                {nodes.map(n => {
+                  const nw = n.type === 'sticky' || n.type === 'image' ? (n.width || (n.type === 'image' ? 300 : STICKY_WIDTH)) : (n.width || NODE_WIDTH);
+                  const nh = n.type === 'sticky' || n.type === 'image' ? (n.height || (n.type === 'image' ? 300 : STICKY_HEIGHT)) : (n.height || NODE_HEIGHT);
+                  const mm = toMM(n.x, n.y);
+                  return (
+                    <rect
+                      key={n.id}
+                      x={mm.x}
+                      y={mm.y}
+                      width={Math.max(2, nw * scaleX)}
+                      height={Math.max(1.5, nh * scaleY)}
+                      fill={nodeColors[n.type]?.text || '#666'}
+                      rx={1}
+                      opacity={selectedNode === n.id ? 1 : 0.75}
+                      style={{ filter: selectedNode === n.id ? 'drop-shadow(0 0 3px currentColor)' : 'none' }}
+                    />
+                  );
+                })}
+
+                {/* Viewport rectangle */}
+                <rect
+                  x={Math.max(0, vpMM.x)}
+                  y={Math.max(0, vpMM.y)}
+                  width={Math.min(vpMMW, MMAP_W - Math.max(0, vpMM.x))}
+                  height={Math.min(vpMMH, MMAP_H - Math.max(0, vpMM.y))}
+                  fill="hsla(185,80%,55%,0.07)"
+                  stroke="hsla(185,80%,55%,0.7)"
+                  strokeWidth={1}
+                  rx={2}
+                  style={{ pointerEvents: 'none' }}
+                />
+                {/* Corner accents */}
+                <line x1={Math.max(0, vpMM.x)} y1={Math.max(0, vpMM.y)} x2={Math.max(0, vpMM.x) + 5} y2={Math.max(0, vpMM.y)} stroke="hsl(185,100%,55%)" strokeWidth={1.5} />
+                <line x1={Math.max(0, vpMM.x)} y1={Math.max(0, vpMM.y)} x2={Math.max(0, vpMM.x)} y2={Math.max(0, vpMM.y) + 5} stroke="hsl(185,100%,55%)" strokeWidth={1.5} />
+              </svg>
+            </div>
+          );
+        })()}
+
 
         {/* Help hint */}
         <div className="absolute top-2 left-2 text-[10px] text-muted-foreground/50 pointer-events-none">
@@ -1398,7 +2095,8 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         {editingNode && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm p-4"
-            onClick={() => setEditingNode(null)}>
+            onClick={() => setEditingNode(null)}
+            onWheel={(e) => e.stopPropagation()}>
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
               className="glass-panel-strong p-5 w-full max-w-sm neon-glow" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-3">
@@ -1446,14 +2144,15 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         {colorPickerTarget && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm p-4"
-            onClick={() => setColorPickerTarget(null)}>
+            onClick={() => setColorPickerTarget(null)}
+            onWheel={(e) => e.stopPropagation()}>
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
               className="glass-panel-strong p-5 w-full max-w-sm neon-glow" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-semibold text-foreground neon-text">Choose Color</h3>
                 <button onClick={() => setColorPickerTarget(null)} className="text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
               </div>
-              
+
               {/* Color Chart Grid */}
               <div className="grid grid-cols-5 gap-2 mb-4">
                 {/* Row 1 - Warm colors */}
@@ -1522,7 +2221,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                   />
                 ))}
               </div>
-              
+
               <p className="text-[10px] text-muted-foreground text-center">Click a color to apply</p>
             </motion.div>
           </motion.div>
@@ -1532,9 +2231,9 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       {/* Full view modal for images and sticky notes */}
       <AnimatePresence>
         {viewImage && (
-          <motion.div 
-            initial={{ opacity: 0 }} 
-            animate={{ opacity: 1 }} 
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
             onClick={() => {
@@ -1542,19 +2241,24 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
               if (viewImage.isBlob && viewImage.content.startsWith('blob:')) {
                 URL.revokeObjectURL(viewImage.content);
               }
+              // Auto-save on click outside
+              if (viewImage.nodeId) {
+                setNodes(prev => prev.map(n => n.id === viewImage.nodeId ? { ...n, content: viewImage.content } : n));
+              }
               setViewImage(null);
             }}
+            onWheel={(e) => e.stopPropagation()}
           >
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }} 
-              animate={{ scale: 1, opacity: 1 }} 
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
               className={`relative max-w-[90vw] ${viewImage.color ? 'flex items-center justify-center' : ''}`}
               onClick={(e) => e.stopPropagation()}
             >
               {viewImage.color ? (
-                <div className="relative p-6 rounded-2xl w-[600px] max-w-[90vw] max-h-[85vh] shadow-2xl flex flex-col"
-                  style={{ 
+                <div className="relative p-6 rounded-2xl w-[800px] h-[600px] max-w-[90vw] max-h-[85vh] shadow-2xl flex flex-col"
+                  style={{
                     background: viewImage.color || 'linear-gradient(180deg, hsl(45, 90%, 60% / 0.35), hsl(45, 90%, 60% / 0.18))',
                     backdropFilter: 'blur(20px)',
                     border: '1px solid hsl(45, 90%, 60% / 0.4)',
@@ -1565,48 +2269,151 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
                       <Pin className="w-3 h-3 text-white" />
                     </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto mt-2">
-                    <textarea
+                  <div className="flex-1 mt-2 min-h-0 relative">
+                    <RichTextEditor
+                      autoFocus
                       value={viewImage.content}
-                      onChange={(e) => setViewImage({ ...viewImage, content: e.target.value })}
-                      className="w-full h-full min-h-[300px] bg-transparent border-none text-lg font-medium text-foreground resize-none outline-none placeholder:text-foreground/45"
+                      onChange={(newContent: string) => {
+                        setViewImage({ ...viewImage, content: newContent });
+                        if (viewImage.nodeId) {
+                          setNodes(prev => prev.map(n => n.id === viewImage.nodeId ? { ...n, content: newContent } : n));
+                        }
+                      }}
+                      className="w-full h-full bg-transparent border-none text-lg font-medium text-foreground resize-none outline-none placeholder:text-foreground/45"
                       placeholder="Write something..."
                       style={{ wordWrap: 'break-word', whiteSpace: 'pre-wrap' }}
                     />
                   </div>
-                  <div className="flex justify-between gap-2 mt-4 pt-4 border-t border-foreground/10">
-                    <button 
-                      onClick={() => setViewImage(null)}
-                      className="px-4 py-2 glass-panel border border-muted/30 rounded-lg text-muted-foreground text-sm font-medium hover:text-foreground"
-                    >
-                      Cancel
-                    </button>
-                    <button 
+                  <div className="flex justify-end mt-4 pt-4 border-t border-foreground/10">
+                    <button
                       onClick={() => {
                         if (viewImage.nodeId) {
                           setNodes(prev => prev.map(n => n.id === viewImage.nodeId ? { ...n, content: viewImage.content } : n));
                         }
                         setViewImage(null);
                       }}
-                      className="px-4 py-2 bg-primary/20 border border-primary/40 rounded-lg text-primary text-sm font-medium hover:bg-primary/30"
+                      className="px-6 py-2 bg-primary/20 border border-primary/40 rounded-lg text-primary text-sm font-medium hover:bg-primary/30"
                     >
-                      Save
+                      Close
                     </button>
                   </div>
                 </div>
               ) : (
-                <img 
-                  src={viewImage.content} 
-                  alt={viewImage.name} 
+                <img
+                  src={viewImage.content}
+                  alt={viewImage.name}
                   className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl"
                 />
               )}
-              <button 
+              <button
                 onClick={() => setViewImage(null)}
                 className="absolute top-2 right-2 w-8 h-8 rounded-full glass-panel flex items-center justify-center text-muted-foreground hover:text-foreground"
               >
                 <X className="w-4 h-4" />
               </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Boards Manager Modal */}
+      <AnimatePresence>
+        {showBoardsModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm"
+            onClick={() => setShowBoardsModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 20 }}
+              onClick={e => e.stopPropagation()}
+              className="glass-panel-strong w-full max-w-5xl border border-primary/20 shadow-2xl p-6 flex flex-col max-h-[90vh] rounded-xl"
+            >
+              <div className="flex items-center justify-between mb-6 pb-3 border-b border-primary/10">
+                <h2 className="text-xl font-semibold text-foreground flex items-center gap-2">
+                  <List className="w-5 h-5 text-primary" />
+                  All Boards
+                </h2>
+                <button
+                  onClick={() => setShowBoardsModal(false)}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div 
+                className="overflow-y-auto flex-1 pr-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pb-4 scrollbar-thin scrollbar-thumb-primary/20 hover:scrollbar-thumb-primary/40 content-start"
+                onDragOver={handleDragOver}
+              >
+                {boards.map(board => (
+                  <div
+                    key={board.id}
+                    className={`glass-panel overflow-visible p-4 flex items-center justify-between group transition-all cursor-pointer rounded-xl border-2 ${
+                      hoveredBoardId === board.id ? 'z-[80]' : 'z-10'
+                    } ${
+                      board.id === activeBoardId ? 'border-primary/60 bg-primary/10 shadow-[0_0_15px_hsla(185,100%,50%,0.15)]' : 'border-transparent hover:border-white/10 hover:bg-white/5'
+                    } ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
+                    draggable
+                    onDragStart={(e) => handleDragStart(board.id, e)}
+                    onDragOver={handleDragOver}
+                    onDrop={(e) => handleDrop(board.id, e)}
+                    onDragEnd={handleDragEnd}
+                    onClick={() => {
+                      handleSwitchBoard(board.id);
+                      setShowBoardsModal(false);
+                    }}
+                    onMouseEnter={() => setHoveredBoardId(board.id)}
+                    onMouseLeave={() => setHoveredBoardId(null)}
+                  >
+                    <div className="flex items-center gap-3 flex-1 overflow-hidden min-w-0">
+                      <div className="cursor-grab p-1 hover:bg-white/10 rounded flex-shrink-0" onClick={e => e.stopPropagation()}>
+                        <GripVertical className="w-4 h-4 text-muted-foreground/50" />
+                      </div>
+                      <div className="flex flex-col flex-1 overflow-hidden min-w-0">
+                        <span className={`text-sm font-medium truncate ${board.id === activeBoardId ? 'text-primary' : 'text-foreground'}`}>
+                          {board.title}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground truncate">
+                          {board.nodes.length} node{board.nodes.length !== 1 ? 's' : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Jarvis-style Custom Tooltip (Centered with typing effect) */}
+                    {hoveredBoardId === board.id && (
+                      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[70]">
+                        <div className="bg-black/95 backdrop-blur-md border border-primary/50 px-5 py-3 rounded-lg shadow-[0_0_30px_hsla(185,100%,50%,0.3)] relative min-w-[180px] pointer-events-none">
+                          {/* Animated corner borders - sci-fi effect */}
+                          <div className="absolute top-0 left-0 w-2 h-2 border-l-2 border-t-2 border-primary" />
+                          <div className="absolute top-0 right-0 w-2 h-2 border-r-2 border-t-2 border-primary" />
+                          <div className="absolute bottom-0 left-0 w-2 h-2 border-l-2 border-b-2 border-primary" />
+                          <div className="absolute bottom-0 right-0 w-2 h-2 border-r-2 border-b-2 border-primary" />
+                          
+                          {/* Top scan line */}
+                          <div className="absolute top-0 left-0 h-px w-full bg-gradient-to-r from-transparent via-primary to-transparent opacity-50 animate-pulse" />
+                          
+                          <div className="text-xs font-light text-foreground whitespace-nowrap overflow-hidden">
+                            <TextReveal text={board.title} maxLines={1} />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 pt-3 border-t border-primary/10 flex justify-end">
+                <button
+                  onClick={() => setShowBoardsModal(false)}
+                  className="px-4 py-2 glass-panel hover:bg-white/5 text-sm font-medium transition-colors"
+                >
+                  Close
+                </button>
+              </div>
             </motion.div>
           </motion.div>
         )}
@@ -1639,7 +2446,7 @@ const MindCanvas = () => {
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
-    
+
     loadState().then(state => {
       setCanvasState(state);
       setIsLoading(false);

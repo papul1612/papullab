@@ -12,6 +12,7 @@ import MindCapture from "./pages/MindCapture";
 import MindCanvas from "./pages/MindCanvas";
 import Projects from "./pages/Projects";
 import Experiments from "./pages/Experiments";
+import OKRs from "./pages/OKRs";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -46,6 +47,7 @@ const App = () => {
                     <Route path="/canvas" element={<MindCanvas />} />
                     <Route path="/projects" element={<Projects />} />
                     <Route path="/experiments" element={<Experiments />} />
+                    <Route path="/okrs" element={<OKRs />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
                 </AppLayout>

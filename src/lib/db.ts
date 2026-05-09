@@ -2,7 +2,7 @@
 // Data models include timestamps and IDs for easy serialization
 
 const DB_NAME = 'papullab-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export interface DBSchema {
   boards: CanvasBoardDB;
@@ -11,6 +11,8 @@ export interface DBSchema {
   captures: CaptureDB;
   experiments: ExperimentDB;
   links: CanvasLinkDB;
+  objectives: ObjectiveDB;
+  keyResults: KeyResultDB;
 }
 
 export interface CanvasLinkDB {
@@ -46,7 +48,7 @@ export interface CanvasNodeDB {
   width: number;
   height: number;
   content: string;
-  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky' | 'image';
+  type: 'idea' | 'problem' | 'insight' | 'thought' | 'sticky' | 'image' | 'text';
   color?: string;
   connections: string[];
   imageData?: Blob;      // Compressed image as Blob
@@ -64,6 +66,7 @@ export interface ProjectDB {
   phase: 'idea' | 'building' | 'testing' | 'blocked';
   linkedIdeas: string[];
   linkedExperiments: string[];
+  goals?: Array<{ id: string; content: string; completed: boolean; createdAt: number }>;
   createdAt: number;
   updatedAt: number;
 }
@@ -87,6 +90,27 @@ export interface ExperimentDB {
   status: 'active' | 'success' | 'failed' | 'paused';
   projectId: string;
   createdAt: number;
+}
+
+export interface ObjectiveDB {
+  id: string;
+  title: string;
+  description: string;
+  quarter: string;           // e.g. "Q2 2025"
+  status: 'on-track' | 'at-risk' | 'off-track' | 'complete';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface KeyResultDB {
+  id: string;
+  objectiveId: string;
+  title: string;
+  current: number;
+  target: number;
+  unit: string;              // e.g. "%", "users", "$", "MRR"
+  createdAt: number;
+  updatedAt: number;
 }
 
 type StoreName = keyof DBSchema;
@@ -214,6 +238,18 @@ class DB {
           experimentStore.createIndex('status', 'status');
           experimentStore.createIndex('createdAt', 'createdAt');
           experimentStore.createIndex('projectId', 'projectId');
+        }
+
+        if (!db.objectStoreNames.contains('objectives')) {
+          const objectiveStore = db.createObjectStore('objectives', { keyPath: 'id' });
+          objectiveStore.createIndex('quarter', 'quarter');
+          objectiveStore.createIndex('updatedAt', 'updatedAt');
+        }
+
+        if (!db.objectStoreNames.contains('keyResults')) {
+          const krStore = db.createObjectStore('keyResults', { keyPath: 'id' });
+          krStore.createIndex('objectiveId', 'objectiveId');
+          krStore.createIndex('updatedAt', 'updatedAt');
         }
       };
     });
@@ -361,22 +397,26 @@ class DB {
     projects: ProjectDB[];
     captures: CaptureDB[];
     experiments: ExperimentDB[];
+    objectives: ObjectiveDB[];
+    keyResults: KeyResultDB[];
   }> {
-    const [boards, nodes, projects, captures, experiments] = await Promise.all([
+    const [boards, nodes, projects, captures, experiments, objectives, keyResults] = await Promise.all([
       this.getAll('boards'),
       this.getAll('nodes'),
       this.getAll('projects'),
       this.getAll('captures'),
       this.getAll('experiments'),
+      this.getAll('objectives'),
+      this.getAll('keyResults'),
     ]);
 
     // Convert Blob images to base64 for JSON serialization
-    const nodesWithImages = await Promise.all(nodes.map(async (node) => {
+    const nodesWithImages: (Omit<CanvasNodeDB, 'imageData'> & { imageData?: string })[] = await Promise.all(nodes.map(async (node) => {
       if (node.imageData && node.imageData instanceof Blob) {
         const base64 = await blobToBase64(node.imageData);
-        return { ...node, imageData: base64 };
+        return { ...node, imageData: base64 } as Omit<CanvasNodeDB, 'imageData'> & { imageData?: string };
       }
-      return { ...node };
+      return { ...node, imageData: undefined } as Omit<CanvasNodeDB, 'imageData'> & { imageData?: string };
     }));
 
     return {
@@ -387,6 +427,8 @@ class DB {
       projects,
       captures,
       experiments,
+      objectives,
+      keyResults,
     };
   }
 
@@ -405,6 +447,8 @@ class DB {
     projects?: ProjectDB[];
     captures?: CaptureDB[];
     experiments?: ExperimentDB[];
+    objectives?: ObjectiveDB[];
+    keyResults?: KeyResultDB[];
   }): Promise<{ imported: number; skipped: number }> {
     const db = await this.init();
     let imported = 0;
@@ -414,19 +458,14 @@ class DB {
     const processedNodes: CanvasNodeDB[] = [];
     if (data.nodes) {
       for (const node of data.nodes) {
-        if (node.imageData && typeof node.imageData === 'string' && node.imageData.startsWith('data:')) {
+        if (node.imageData && typeof node.imageData === 'string' && (node.imageData as string).startsWith('data:')) {
           try {
-            // Reuse existing base64ToBlob function
             const mimeType = this.getMimeType(node.imageData);
             const blob = await base64ToBlob(node.imageData, mimeType);
-            processedNodes.push({
-              ...node,
-              imageData: blob,
-              imageType: node.imageType || mimeType,
-            });
+            processedNodes.push({ ...node, imageData: blob, imageType: node.imageType || mimeType });
           } catch (err) {
             console.error('Failed to convert image for node:', node.id, err);
-            processedNodes.push(node); // Keep original string on error
+            processedNodes.push(node);
           }
         } else {
           processedNodes.push(node);
@@ -435,51 +474,51 @@ class DB {
     }
 
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['boards', 'nodes', 'projects', 'captures', 'experiments'], 'readwrite');
+      const tx = db.transaction(
+        ['boards', 'nodes', 'projects', 'captures', 'experiments', 'objectives', 'keyResults'],
+        'readwrite'
+      );
 
       // Import boards
       if (data.boards) {
         const boardStore = tx.objectStore('boards');
-        for (const board of data.boards) {
-          boardStore.put(board);
-          imported++;
-        }
+        for (const board of data.boards) { boardStore.put(board); imported++; }
       }
 
       // Import nodes (with converted Blobs)
       if (processedNodes.length > 0) {
         const nodeStore = tx.objectStore('nodes');
-        for (const node of processedNodes) {
-          nodeStore.put(node);
-          imported++;
-        }
+        for (const node of processedNodes) { nodeStore.put(node); imported++; }
       }
 
       // Import projects
       if (data.projects) {
         const projectStore = tx.objectStore('projects');
-        for (const project of data.projects) {
-          projectStore.put(project);
-          imported++;
-        }
+        for (const project of data.projects) { projectStore.put(project); imported++; }
       }
 
       // Import captures
       if (data.captures) {
         const captureStore = tx.objectStore('captures');
-        for (const capture of data.captures) {
-          captureStore.put(capture);
-          imported++;
-        }
+        for (const capture of data.captures) { captureStore.put(capture); imported++; }
       }
 
       // Import experiments
       if (data.experiments) {
         const experimentStore = tx.objectStore('experiments');
-        for (const experiment of data.experiments) {
-          experimentStore.put(experiment);
-          imported++;
-        }
+        for (const experiment of data.experiments) { experimentStore.put(experiment); imported++; }
+      }
+
+      // Import objectives
+      if (data.objectives) {
+        const objStore = tx.objectStore('objectives');
+        for (const obj of data.objectives) { objStore.put(obj); imported++; }
+      }
+
+      // Import key results
+      if (data.keyResults) {
+        const krStore = tx.objectStore('keyResults');
+        for (const kr of data.keyResults) { krStore.put(kr); imported++; }
       }
 
       tx.oncomplete = () => resolve({ imported, skipped });

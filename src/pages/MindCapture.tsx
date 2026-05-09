@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Brain, Send, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2 } from 'lucide-react';
-import { mockMindEntries, categorizeThought, type MindEntry } from '@/lib/mockData';
+import { Brain, Send, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2, Search, X } from 'lucide-react';
+import { categorizeThought, type MindEntry } from '@/lib/mockData';
 import { db } from '@/lib/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
@@ -19,6 +19,7 @@ const MindCapture = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [input, setInput] = useState('');
   const [filter, setFilter] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<MindEntry | null>(null);
 
@@ -104,8 +105,12 @@ const MindCapture = () => {
     setEditTarget(null);
   };
 
-  const filtered = filter ? entries.filter((e) => e.category === filter) : entries;
   const categories = ['idea', 'thought', 'observation', 'insight', 'problem'];
+
+  // Apply category filter then search
+  const filtered = entries
+    .filter(e => !filter || e.category === filter)
+    .filter(e => !search.trim() || e.content.toLowerCase().includes(search.toLowerCase()));
 
   if (isLoading) {
     return (
@@ -150,6 +155,23 @@ const MindCapture = () => {
         </div>
       </motion.div>
 
+      {/* Search bar */}
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="relative mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+        <input
+          type="text"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder={`Search ${entries.length} capture${entries.length !== 1 ? 's' : ''}…`}
+          className="w-full bg-muted/20 border border-glass-border rounded-lg pl-10 pr-9 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-colors"
+        />
+        {search && (
+          <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </motion.div>
+
       <div className="flex gap-2 mb-6 flex-wrap">
         <motion.button whileTap={{ scale: 0.95 }} onClick={() => setFilter(null)}
           className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${!filter ? 'bg-primary/15 text-primary border-primary/30' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}>
@@ -162,6 +184,13 @@ const MindCapture = () => {
           </motion.button>
         ))}
       </div>
+
+      {/* Search result count */}
+      {search && (
+        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-muted-foreground mb-3">
+          {filtered.length === 0 ? 'No results found' : `${filtered.length} result${filtered.length !== 1 ? 's' : ''} for "${search}"`}
+        </motion.p>
+      )}
 
       <div className="space-y-3">
         <AnimatePresence>
@@ -197,6 +226,12 @@ const MindCapture = () => {
             </motion.div>
           ))}
         </AnimatePresence>
+        {filtered.length === 0 && !isLoading && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-center py-16 text-muted-foreground">
+            <Search className="w-8 h-8 mx-auto mb-3 opacity-30" />
+            <p className="text-sm">{search ? `No captures match "${search}"` : 'No captures yet — start writing!'}</p>
+          </motion.div>
+        )}
       </div>
 
       <ConfirmDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}
