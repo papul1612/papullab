@@ -14,6 +14,7 @@ import {
   Download,
   Upload,
   RefreshCw,
+  Target,
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import { toast } from 'sonner';
@@ -25,6 +26,7 @@ const navItems = [
   { to: '/canvas', icon: Lightbulb, label: 'Mind Canvas' },
   { to: '/projects', icon: FolderKanban, label: 'Projects' },
   { to: '/experiments', icon: FlaskConical, label: 'Experiments' },
+  { to: '/okrs', icon: Target, label: 'OKRs' },
 ];
 
 const Sidebar = () => {
@@ -52,7 +54,7 @@ const Sidebar = () => {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       toast.success('Backup exported!', {
-        description: `${data.boards.length} boards, ${data.nodes.length} nodes, ${data.projects.length} projects, ${data.captures.length} captures, ${data.experiments.length} experiments`,
+        description: `${data.boards.length} boards, ${data.nodes.length} nodes, ${data.projects.length} projects, ${data.captures.length} captures, ${data.experiments.length} experiments, ${data.objectives.length} objectives`,
       });
     } catch (err) {
       console.error('Export failed:', err);

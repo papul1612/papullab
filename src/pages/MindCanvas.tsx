@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, Download, GripVertical, Ban, RotateCw, Palette, Bold, Italic, Underline, List, ChevronDown, AlignLeft } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, Download, GripVertical, Ban, RotateCw, Palette, Bold, Italic, Underline, List, ChevronDown, AlignLeft, Undo2, Redo2, Maximize, Copy } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { TextReveal } from '@/components/TextReveal';
@@ -415,11 +415,88 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const labelDragStart = useRef({ x: 0, y: 0, labelX: 0, labelY: 0, rotation: 0 });
   const rotateStart = useRef({ x: 0, y: 0, rotation: 0 });
 
+  // ── Undo / Redo history ──────────────────────────────────────────────
+  const MAX_HISTORY = 30;
+  const undoStack = useRef<CanvasNode[][]>([]);
+  const redoStack = useRef<CanvasNode[][]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  // Mirror nodes into a ref so callbacks can read the latest value without stale closures
+  const nodesRef = useRef<CanvasNode[]>(nodes);
+  useEffect(() => { nodesRef.current = nodes; }, [nodes]);
+
   const screenToCanvas = useCallback((cx: number, cy: number) => {
     const r = containerRef.current?.getBoundingClientRect();
     if (!r) return { x: 0, y: 0 };
     return { x: (cx - r.left - pan.x) / zoom, y: (cy - r.top - pan.y) / zoom };
   }, [pan, zoom]);
+
+  // Push current nodes onto the undo stack before a mutation
+  const pushHistory = useCallback(() => {
+    const snapshot = nodesRef.current;
+    undoStack.current = [...undoStack.current.slice(-(MAX_HISTORY - 1)), snapshot];
+    redoStack.current = [];
+    setCanUndo(true);
+    setCanRedo(false);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    if (undoStack.current.length === 0) return;
+    const prev = undoStack.current[undoStack.current.length - 1];
+    undoStack.current = undoStack.current.slice(0, -1);
+    redoStack.current = [...redoStack.current, nodesRef.current];
+    setNodes(prev);
+    setCanUndo(undoStack.current.length > 0);
+    setCanRedo(true);
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    if (redoStack.current.length === 0) return;
+    const next = redoStack.current[redoStack.current.length - 1];
+    redoStack.current = redoStack.current.slice(0, -1);
+    undoStack.current = [...undoStack.current, nodesRef.current];
+    setNodes(next);
+    setCanUndo(true);
+    setCanRedo(redoStack.current.length > 0);
+  }, []);
+
+  // Fit all nodes into the viewport
+  const handleFitToScreen = useCallback(() => {
+    if (nodes.length === 0) { setPan(DEFAULT_PAN); setZoom(DEFAULT_ZOOM); return; }
+    const el = containerRef.current;
+    if (!el) return;
+    const { clientWidth: W, clientHeight: H } = el;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    nodes.forEach(n => {
+      const w = n.width || (n.type === 'sticky' ? STICKY_WIDTH : n.type === 'image' ? 300 : NODE_WIDTH);
+      const h = n.height || (n.type === 'sticky' ? STICKY_HEIGHT : n.type === 'image' ? 300 : NODE_HEIGHT);
+      minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + w); maxY = Math.max(maxY, n.y + h);
+    });
+    const pad = 60;
+    const worldW = maxX - minX + pad * 2;
+    const worldH = maxY - minY + pad * 2;
+    const newZoom = Math.min(Math.max(0.05, Math.min(W / worldW, H / worldH)), 5);
+    setZoom(newZoom);
+    setPan({ x: (W - worldW * newZoom) / 2 - (minX - pad) * newZoom, y: (H - worldH * newZoom) / 2 - (minY - pad) * newZoom });
+  }, [nodes]);
+
+  // Duplicate selected node
+  const handleDuplicate = useCallback(() => {
+    const node = nodesRef.current.find(n => n.id === selectedNode);
+    if (!node) return;
+    pushHistory();
+    const newNode: CanvasNode = {
+      ...node,
+      id: `n${Date.now()}`,
+      x: node.x + 28,
+      y: node.y + 28,
+      imageData: undefined,
+      connections: [],
+    };
+    setNodes(prev => [...prev, newNode]);
+    setSelectedNode(newNode.id);
+  }, [selectedNode, pushHistory]);
 
   // Persist to IndexedDB on changes
   useEffect(() => {
@@ -847,6 +924,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     const pos = screenToCanvas(e.clientX, e.clientY);
 
     if (activeTool === 'select') {
+      pushHistory();
       const n: CanvasNode = {
         id: `n${Date.now()}`,
         x: pos.x - NODE_WIDTH / 2,
@@ -935,6 +1013,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     if (activeTool === 'add') {
       e.preventDefault();
       const pos = screenToCanvas(x, y);
+      pushHistory();
       const n: CanvasNode = {
         id: `n${Date.now()}`,
         x: pos.x - NODE_WIDTH / 2,
@@ -955,6 +1034,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     if (activeTool === 'sticky') {
       e.preventDefault();
       const pos = screenToCanvas(x, y);
+      pushHistory();
       const n: CanvasNode = {
         id: `n${Date.now()}`,
         x: pos.x - STICKY_WIDTH / 2,
@@ -976,6 +1056,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     if (activeTool === 'text') {
       e.preventDefault();
       const pos = screenToCanvas(x, y);
+      pushHistory();
       const n: CanvasNode = {
         id: `n${Date.now()}`,
         x: pos.x - NODE_WIDTH / 2,
@@ -1060,12 +1141,14 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   }, [isPanning, draggingNode, zoom, resizing, draggingLabel, rotatingLabel, linkLabels, pan]);
 
   const handlePointerUp = useCallback(() => {
+    // Commit drag/resize: push a history snapshot before the position is finalised
+    if (draggingNode || resizing) pushHistory();
     setIsPanning(false);
     setDraggingNode(null);
     setResizing(null);
     setDraggingLabel(null);
     setRotatingLabel(null);
-  }, []);
+  }, [draggingNode, resizing, pushHistory]);
 
   const handleNodeDoubleClick = useCallback((e: React.MouseEvent, nodeId: string) => {
     e.stopPropagation();
@@ -1078,6 +1161,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   }, [nodes]);
 
   const handleDeleteNode = (id: string) => {
+    pushHistory();
     // Use functional updates to avoid stale closure issues
     setNodes(currentNodes => {
       const node = currentNodes.find(n => n.id === id);
@@ -1186,6 +1270,25 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
     labelDragStart.current = { x: e.clientX, y: e.clientY, labelX: label.labelX, labelY: label.labelY, rotation: label.rotation ?? 0 };
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   };
+
+  // Global keyboard: Ctrl+Z undo, Ctrl+Y/Ctrl+Shift+Z redo, Ctrl+D duplicate
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      const isEditing = document.activeElement instanceof HTMLElement &&
+        (document.activeElement.tagName.toLowerCase() === 'input' ||
+         document.activeElement.tagName.toLowerCase() === 'textarea' ||
+         document.activeElement.isContentEditable);
+      if (isEditing) return;
+
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo(); }
+        else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) { e.preventDefault(); handleRedo(); }
+        else if (e.key === 'd') { e.preventDefault(); handleDuplicate(); }
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, [handleUndo, handleRedo, handleDuplicate]);
 
   // Handle rotating via keyboard when label is selected
   useEffect(() => {
@@ -1323,6 +1426,25 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
             <span>{label}</span>
           </button>
         ))}
+        {/* Undo / Redo / Fit / Duplicate buttons */}
+        <div className="flex items-center gap-0.5 ml-1 pl-2 border-l border-glass-border">
+          <button
+            onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"
+            className="w-7 h-7 rounded-lg flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-transparent"
+          ><Undo2 className="w-3.5 h-3.5" /></button>
+          <button
+            onClick={handleRedo} disabled={!canRedo} title="Redo (Ctrl+Y)"
+            className="w-7 h-7 rounded-lg flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-transparent"
+          ><Redo2 className="w-3.5 h-3.5" /></button>
+          <button
+            onClick={handleFitToScreen} title="Fit to screen"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-neon-cyan hover:bg-neon-cyan/10 border border-transparent hover:border-neon-cyan/20 transition-all"
+          ><Maximize className="w-3.5 h-3.5" /></button>
+          <button
+            onClick={handleDuplicate} disabled={!selectedNode} title="Duplicate node (Ctrl+D)"
+            className="w-7 h-7 rounded-lg flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed text-muted-foreground hover:text-neon-purple hover:bg-neon-purple/10 border border-transparent hover:border-neon-purple/20"
+          ><Copy className="w-3.5 h-3.5" /></button>
+        </div>
         {/* Clear and Delete board buttons in toolbar */}
         <button
           onClick={() => activeBoardId && setClearBoardTarget(activeBoardId)}

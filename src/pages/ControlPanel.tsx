@@ -130,6 +130,7 @@ const ControlPanel = () => {
   const [experiments, setExperiments] = useState<any[]>([]);
   const [captures, setCaptures] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [storageUsed, setStorageUsed] = useState<string>('...');
 
   useEffect(() => {
     const loadData = async () => {
@@ -151,6 +152,21 @@ const ControlPanel = () => {
     loadData();
   }, []);
 
+  // Real storage usage via Storage API
+  useEffect(() => {
+    if ('storage' in navigator && 'estimate' in navigator.storage) {
+      navigator.storage.estimate().then(({ usage, quota }) => {
+        if (usage !== undefined && quota !== undefined) {
+          const usedMB = (usage / 1024 / 1024).toFixed(1);
+          const totalGB = (quota / 1024 / 1024 / 1024).toFixed(0);
+          setStorageUsed(`${usedMB} MB / ${totalGB} GB`);
+        }
+      }).catch(() => setStorageUsed('N/A'));
+    } else {
+      setStorageUsed('N/A');
+    }
+  }, []);
+
   // System timer effect - always runs
   useEffect(() => {
     const timer = setInterval(() => {
@@ -166,6 +182,10 @@ const ControlPanel = () => {
   const activeExperiments = experiments.filter((e: any) => e.status === 'active').length;
   const successCount = experiments.filter((e: any) => e.status === 'success').length;
   const successRate = experiments.length > 0 ? Math.round((successCount / experiments.length) * 100) : 0;
+  const STALE_DAYS = 7;
+  const staleThreshold = Date.now() - STALE_DAYS * 24 * 60 * 60 * 1000;
+  const staleProjects = projects.filter((p: any) => (p.updatedAt || p.createdAt || 0) < staleThreshold);
+  const staleCount = staleProjects.length;
 
 
 
@@ -241,8 +261,8 @@ const ControlPanel = () => {
             </span>
             <span className="flex items-center gap-1 text-muted-foreground">
               <Database className="w-3 h-3 text-neon-purple" />
-              <span className="tech-readout">MEM</span>
-              <span className="text-neon-amber">42%</span>
+              <span className="tech-readout">STORAGE</span>
+              <span className="text-neon-amber">{storageUsed}</span>
             </span>
             <span className="flex items-center gap-1 text-muted-foreground">
               <Wifi className="w-3 h-3 text-neon-green" />
@@ -252,6 +272,13 @@ const ControlPanel = () => {
           </div>
           
           <div className="ml-auto flex items-center gap-4 text-xs">
+            {staleCount > 0 && (
+              <span className="flex items-center gap-1 text-neon-amber bg-neon-amber/10 border border-neon-amber/30 px-2 py-0.5 rounded-full" title={`${staleCount} project${staleCount !== 1 ? 's' : ''} not updated in ${STALE_DAYS}+ days`}>
+                <span className="w-1.5 h-1.5 rounded-full bg-neon-amber animate-pulse inline-block" />
+                <span className="tech-readout">STALE</span>
+                <span className="font-mono">{staleCount}</span>
+              </span>
+            )}
             <span className="text-muted-foreground">
               <span className="tech-readout">CAPTURES</span>
               <span className="text-neon-cyan ml-1">{captures.length}</span>
