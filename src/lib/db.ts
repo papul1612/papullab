@@ -67,6 +67,7 @@ export interface ProjectDB {
   linkedIdeas: string[];
   linkedExperiments: string[];
   goals?: Array<{ id: string; content: string; completed: boolean; createdAt: number }>;
+  linkedBoardId?: string;
   createdAt: number;
   updatedAt: number;
 }

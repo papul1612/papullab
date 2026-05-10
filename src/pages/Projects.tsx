@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-
+import { useNavigate } from 'react-router-dom';
 import { TextReveal } from '@/components/TextReveal';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FolderKanban, GripVertical, Plus, FlaskConical, Lightbulb, Edit3, Trash2, Loader2, Link2, X, ArrowRight, Search, Target, Check, PlusCircle } from 'lucide-react';
+import { FolderKanban, GripVertical, Plus, FlaskConical, Lightbulb, Edit3, Trash2, Loader2, Link2, X, ArrowRight, Search, Target, Check, PlusCircle, LayoutDashboard, ExternalLink, ChevronDown } from 'lucide-react';
 import { type Project, type MindEntry, type Experiment, type ProjectGoal } from '@/lib/mockData';
-import { db, type ProjectDB } from '@/lib/db';
+import { db, type ProjectDB, type CanvasBoardDB } from '@/lib/db';
 import { useAppMode } from '@/hooks/useAppMode';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
@@ -48,8 +48,8 @@ interface ProjectWithLinks extends Project {
   experimentDetails?: Experiment[];
 }
 
-const ProjectCard = ({ project, onClick, onEdit, onDelete, isFocused, isBlurred, setDraggingId, onDragEnd, onHover, onUnhover, onToggleGoal }: {
-  project: Project; onClick: () => void; onEdit: () => void; onDelete: () => void; isFocused: boolean; isBlurred: boolean; setDraggingId: (id: string | null) => void; onDragEnd: (projectId: string, status: string) => void; onHover?: (project: Project, e: React.MouseEvent) => void; onUnhover?: () => void; onToggleGoal?: (projectId: string, goalId: string) => void;
+const ProjectCard = ({ project, onClick, onEdit, onDelete, isFocused, isBlurred, setDraggingId, onDragEnd, onHover, onUnhover, onToggleGoal, boardName, onNavigateBoard }: {
+  project: Project; onClick: () => void; onEdit: () => void; onDelete: () => void; isFocused: boolean; isBlurred: boolean; setDraggingId: (id: string | null) => void; onDragEnd: (projectId: string, status: string) => void; onHover?: (project: Project, e: React.MouseEvent) => void; onUnhover?: () => void; onToggleGoal?: (projectId: string, goalId: string) => void; boardName?: string; onNavigateBoard?: () => void;
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -116,6 +116,19 @@ const ProjectCard = ({ project, onClick, onEdit, onDelete, isFocused, isBlurred,
       <span className="flex items-center gap-1"><Lightbulb className="w-3 h-3" /> {project.linkedIdeas.length}</span>
       <span className="flex items-center gap-1"><FlaskConical className="w-3 h-3" /> {project.linkedExperiments.length}</span>
     </div>
+    {/* Linked Board indicator */}
+    {boardName && onNavigateBoard && (
+      <div className="mt-2 pt-2 border-t border-glass-border">
+        <button
+          onClick={(e) => { e.stopPropagation(); onNavigateBoard(); }}
+          className="flex items-center gap-1.5 text-[10px] text-neon-purple font-medium hover:text-neon-cyan transition-colors group/board w-full"
+        >
+          <LayoutDashboard className="w-3 h-3" />
+          <span className="truncate flex-1 text-left">{boardName}</span>
+          <ExternalLink className="w-2.5 h-2.5 opacity-0 group-hover/board:opacity-100 transition-opacity" />
+        </button>
+      </div>
+    )}
     {/* Goals preview - show first incomplete goal */}
     {project.goals && project.goals.filter(g => !g.completed).length > 0 && (
       <div className="mt-2 pt-2 border-t border-glass-border">
@@ -134,9 +147,11 @@ const ProjectCard = ({ project, onClick, onEdit, onDelete, isFocused, isBlurred,
 };
 
 const Projects = () => {
+  const navigate = useNavigate();
   const [projects, setProjects] = useState<ProjectWithLinks[]>([]);
   const [captures, setCaptures] = useState<MindEntry[]>([]);
   const [experiments, setExperiments] = useState<Experiment[]>([]);
+  const [boards, setBoards] = useState<CanvasBoardDB[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedProject, setSelectedProject] = useState<ProjectWithLinks | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
@@ -144,10 +159,29 @@ const Projects = () => {
   const [linkTarget, setLinkTarget] = useState<ProjectWithLinks | null>(null);
   const [ideaSearch, setIdeaSearch] = useState('');
   const [experimentSearch, setExperimentSearch] = useState('');
+  const [boardSearch, setBoardSearch] = useState('');
+  const [showBoardDropdown, setShowBoardDropdown] = useState(false);
   const [draggingProjectId, setDraggingProjectId] = useState<string | null>(null);
   const [hoveredProject, setHoveredProject] = useState<{ project: Project; x: number; y: number } | null>(null);
   const [newGoalText, setNewGoalText] = useState<Record<string, string>>({});
   const { mode, focusProjectId, setFocusProjectId } = useAppMode();
+  const boardDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (boardDropdownRef.current && !boardDropdownRef.current.contains(event.target as Node)) {
+        setShowBoardDropdown(false);
+        setBoardSearch('');
+      }
+    };
+
+    if (showBoardDropdown) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showBoardDropdown]);
 
   // Get the current project from projects state (not the stale linkTarget)
   const currentProject = linkTarget ? projects.find(p => p.id === linkTarget.id) : null;
@@ -166,16 +200,23 @@ const Projects = () => {
     (e.title?.toLowerCase() || '').includes(experimentSearch.toLowerCase()) ||
     (e.hypothesis?.toLowerCase() || '').includes(experimentSearch.toLowerCase())
   );
+  
+  const filteredBoards = boards.filter(b => 
+    (b.title?.toLowerCase() || '').includes(boardSearch.toLowerCase())
+  );
 
-  // Load projects, captures (ideas), and experiments from IndexedDB on mount
+  // Load projects, captures (ideas), experiments, and boards from IndexedDB on mount
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [storedProjects, storedCaptures, storedExperiments] = await Promise.all([
+        const [storedProjects, storedCaptures, storedExperiments, storedBoards] = await Promise.all([
           db.getAll('projects'),
           db.getAll('captures'),
           db.getAll('experiments'),
+          db.getAll('boards'),
         ]);
+
+        setBoards(storedBoards);
 
         // Convert captures to MindEntry format
         const mappedCaptures: MindEntry[] = storedCaptures.map(c => ({
@@ -218,6 +259,7 @@ const Projects = () => {
             linkedIdeas: p.linkedIdeas || [],
             linkedExperiments: p.linkedExperiments || [],
             goals: p.goals || [],
+            linkedBoardId: p.linkedBoardId,
             ideaDetails,
             experimentDetails,
             createdAt: new Date(p.createdAt),
@@ -270,6 +312,7 @@ const Projects = () => {
         linkedIdeas: editTarget.linkedIdeas || [],
         linkedExperiments: editTarget.linkedExperiments || [],
         goals: editTarget.goals || [],
+        linkedBoardId: editTarget.linkedBoardId,
         createdAt: editTarget.createdAt.getTime(),
         updatedAt: now,
       });
@@ -322,6 +365,7 @@ const Projects = () => {
         linkedIdeas: project.linkedIdeas || [],
         linkedExperiments: project.linkedExperiments || [],
         goals: project.goals || [],
+        linkedBoardId: project.linkedBoardId,
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -356,6 +400,7 @@ const Projects = () => {
         linkedIdeas: newLinkedIdeas,
         linkedExperiments: project.linkedExperiments || [],
         goals: project.goals || [],
+        linkedBoardId: project.linkedBoardId,
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -391,6 +436,7 @@ const Projects = () => {
         linkedIdeas: project.linkedIdeas || [],
         linkedExperiments: newLinkedExperiments,
         goals: project.goals || [],
+        linkedBoardId: project.linkedBoardId,
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -432,6 +478,7 @@ const Projects = () => {
         linkedIdeas: project.linkedIdeas || [],
         linkedExperiments: project.linkedExperiments || [],
         goals: updatedProject.goals,
+        linkedBoardId: project.linkedBoardId,
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -469,6 +516,7 @@ const Projects = () => {
         linkedIdeas: project.linkedIdeas || [],
         linkedExperiments: project.linkedExperiments || [],
         goals: updatedGoals,
+        linkedBoardId: project.linkedBoardId,
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -503,6 +551,7 @@ const Projects = () => {
         linkedIdeas: project.linkedIdeas || [],
         linkedExperiments: project.linkedExperiments || [],
         goals: updatedGoals,
+        linkedBoardId: project.linkedBoardId,
         createdAt: project.createdAt.getTime(),
         updatedAt: now,
       });
@@ -512,6 +561,50 @@ const Projects = () => {
     } catch (err) {
       console.error('Failed to delete goal:', err);
     }
+  };
+
+  // Handle linking/unlinking a board to a project
+  const handleLinkBoard = async (projectId: string, boardId: string | undefined) => {
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+    
+    const updatedProject: ProjectWithLinks = {
+      ...project,
+      linkedBoardId: boardId,
+    };
+    
+    try {
+      const now = Date.now();
+      await db.put('projects', {
+        id: project.id,
+        title: project.title,
+        description: project.description,
+        status: uiToDbStatus[project.status] || 'active',
+        phase: uiToDbPhase[project.status] || 'idea',
+        linkedIdeas: project.linkedIdeas || [],
+        linkedExperiments: project.linkedExperiments || [],
+        goals: project.goals || [],
+        linkedBoardId: boardId,
+        createdAt: project.createdAt.getTime(),
+        updatedAt: now,
+      });
+      setProjects(projects.map((p) => p.id === projectId ? updatedProject : p));
+      if (selectedProject?.id === projectId) setSelectedProject(updatedProject);
+      if (linkTarget?.id === projectId) setLinkTarget(updatedProject);
+    } catch (err) {
+      console.error('Failed to link board:', err);
+    }
+  };
+
+  // Get board name by ID
+  const getBoardName = (boardId?: string) => {
+    if (!boardId) return undefined;
+    return boards.find(b => b.id === boardId)?.title;
+  };
+
+  // Navigate to a linked board
+  const handleNavigateToBoard = (boardId: string) => {
+    navigate(`/canvas?board=${boardId}`);
   };
 
   if (isLoading) {
@@ -576,6 +669,8 @@ const Projects = () => {
                     }}
                     onHover={(proj, e) => setHoveredProject({ project: proj, x: e.clientX, y: e.clientY })}
                     onUnhover={() => setHoveredProject(null)}
+                    boardName={getBoardName(project.linkedBoardId)}
+                    onNavigateBoard={project.linkedBoardId ? () => handleNavigateToBoard(project.linkedBoardId!) : undefined}
                   />
                 ))}
               </AnimatePresence>
@@ -728,6 +823,104 @@ const Projects = () => {
                 </div>
               </div>
               
+              {/* Linked Board */}
+              <div className="flex-shrink-0">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs text-muted-foreground font-medium flex items-center gap-1">
+                    <LayoutDashboard className="w-3 h-3" /> Linked Board
+                  </p>
+                </div>
+                {(() => {
+                  const proj = (currentSelectedProject || selectedProject)!;
+                  const linkedBoard = boards.find(b => b.id === proj.linkedBoardId);
+                  return (
+                    <div className="space-y-2">
+                      {linkedBoard ? (
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => { handleNavigateToBoard(linkedBoard.id); setSelectedProject(null); }}
+                            className="flex-1 flex items-center gap-2 px-3 py-2 bg-neon-purple/10 border border-neon-purple/30 rounded-lg text-foreground hover:bg-neon-purple/20 transition-colors group/board"
+                          >
+                            <LayoutDashboard className="w-4 h-4 text-neon-purple" />
+                            <span className="text-sm font-medium truncate flex-1 text-left">{linkedBoard.title}</span>
+                            <ExternalLink className="w-3.5 h-3.5 text-neon-purple opacity-50 group-hover/board:opacity-100 transition-opacity" />
+                          </button>
+                          <button
+                            onClick={() => handleLinkBoard(proj.id, undefined)}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                            title="Unlink board"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="relative" ref={boardDropdownRef}>
+                          {boards.length > 0 ? (
+                            <>
+                              <button
+                                onClick={() => setShowBoardDropdown(!showBoardDropdown)}
+                                className="w-full flex items-center justify-between bg-muted/20 border border-glass-border rounded-lg p-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50 transition-colors"
+                              >
+                                <span className="text-muted-foreground">Select a board to link...</span>
+                                <ChevronDown className="w-4 h-4 text-muted-foreground" />
+                              </button>
+                              
+                              <AnimatePresence>
+                                {showBoardDropdown && (
+                                  <motion.div 
+                                    initial={{ opacity: 0, y: -5 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -5 }}
+                                    className="absolute z-50 top-full left-0 right-0 mt-1 bg-background/95 backdrop-blur-xl border border-glass-border rounded-lg shadow-xl overflow-hidden"
+                                  >
+                                    <div className="p-2 border-b border-glass-border sticky top-0 bg-background/95 z-10">
+                                      <div className="relative">
+                                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                                        <input
+                                          type="text"
+                                          placeholder="Search boards..."
+                                          value={boardSearch}
+                                          onChange={(e) => setBoardSearch(e.target.value)}
+                                          className="w-full pl-8 pr-2 py-1.5 bg-muted/30 border border-glass-border rounded text-xs text-foreground focus:outline-none focus:border-primary/50 transition-colors"
+                                          autoFocus
+                                        />
+                                      </div>
+                                    </div>
+                                    <div className="max-h-[160px] overflow-y-auto p-1 scrollbar-thin scrollbar-thumb-neon-cyan/30 scrollbar-track-transparent">
+                                      {filteredBoards.length > 0 ? (
+                                        filteredBoards.map(board => (
+                                          <button
+                                            key={board.id}
+                                            onClick={() => {
+                                              handleLinkBoard(proj.id, board.id);
+                                              setShowBoardDropdown(false);
+                                              setBoardSearch('');
+                                            }}
+                                            className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-primary/20 text-foreground transition-colors truncate"
+                                          >
+                                            {board.title}
+                                          </button>
+                                        ))
+                                      ) : (
+                                        <div className="px-2 py-3 text-xs text-muted-foreground text-center italic">
+                                          No boards found
+                                        </div>
+                                      )}
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </>
+                          ) : (
+                            <span className="text-xs text-muted-foreground italic">No boards yet. Create one in Mind Canvas.</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+              
               {/* Goals section */}
               <div className="flex-shrink-0">
                 <div className="flex items-center justify-between mb-3">
@@ -820,8 +1013,12 @@ const Projects = () => {
             <div className="glass-panel-strong p-6 max-w-lg w-full mx-4 max-h-[85vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-foreground">Link Ideas & Experiments</h3>
-                <button type="button" onClick={(e) => { e.stopPropagation(); setLinkTarget(null); setIdeaSearch(''); setExperimentSearch(''); }} className="w-8 h-8 flex items-center justify-center rounded-full bg-red-500 text-white font-bold hover:bg-red-600 active:bg-red-700">
-                  X
+                <button 
+                  type="button" 
+                  onClick={(e) => { e.stopPropagation(); setLinkTarget(null); setIdeaSearch(''); setExperimentSearch(''); }} 
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                >
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               
@@ -905,18 +1102,20 @@ const Projects = () => {
                 </div>
               </div>
               
-              <button 
+              <motion.button 
                 type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   setLinkTarget(null);
                   setIdeaSearch('');
                   setExperimentSearch('');
                 }}
-                className="w-full mt-4 py-2 px-4 bg-blue-600 text-white font-bold rounded hover:bg-blue-700 active:bg-blue-800 cursor-pointer"
+                className="w-full mt-4 px-4 py-2.5 bg-primary/15 border border-primary/30 rounded-lg text-sm text-primary font-medium hover:bg-primary/25 transition-colors flex items-center justify-center"
               >
-                DONE
-              </button>
+                Done
+              </motion.button>
             </div>
           </div>
         </>

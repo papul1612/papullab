@@ -22,6 +22,7 @@ export interface Project {
   linkedIdeas: string[];
   linkedExperiments: string[];
   goals?: ProjectGoal[];
+  linkedBoardId?: string;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, Download, GripVertical, Ban, RotateCw, Palette, Bold, Italic, Underline, List, ChevronDown, AlignLeft, Undo2, Redo2, Maximize, Copy } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
@@ -2442,19 +2443,28 @@ const MindCanvas = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [canvasState, setCanvasState] = useState<CanvasState | null>(null);
   const loaded = useRef(false);
+  const [searchParams] = useSearchParams();
 
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
 
     loadState().then(state => {
+      // If a ?board=<id> query param is present, switch to that board
+      const targetBoardId = searchParams.get('board');
+      if (targetBoardId) {
+        const targetBoard = state.boards.find(b => b.id === targetBoardId);
+        if (targetBoard) {
+          state = { ...state, activeBoardId: targetBoard.id };
+        }
+      }
       setCanvasState(state);
       setIsLoading(false);
     }).catch(err => {
       console.error('[MindCanvas] Failed to load:', err);
       setIsLoading(false);
     });
-  }, []);
+  }, [searchParams]);
 
   if (isLoading || !canvasState) {
     return <LoadingState />;
