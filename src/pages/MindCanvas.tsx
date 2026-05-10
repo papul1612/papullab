@@ -89,7 +89,10 @@ async function loadState(): Promise<CanvasState> {
       });
 
       console.log('[MindCanvas] Loaded boards:', boards.length);
-      return { boards, activeBoardId: boards[0].id };
+      const savedActiveBoardId = localStorage.getItem('mindcanvas_active_board');
+      const isValidBoard = savedActiveBoardId && boards.some(b => b.id === savedActiveBoardId);
+      const activeBoardId = isValidBoard ? savedActiveBoardId : boards[0].id;
+      return { boards, activeBoardId };
     }
     console.log('[MindCanvas] No existing boards, creating default...');
   } catch (e) {
@@ -112,6 +115,11 @@ async function loadState(): Promise<CanvasState> {
 // Save boards and nodes to IndexedDB
 async function saveToDb(boards: CanvasBoard[], activeBoardId: string, currentNodes: CanvasNode[]) {
   const now = Date.now();
+  
+  // Save active board session
+  if (activeBoardId) {
+    localStorage.setItem('mindcanvas_active_board', activeBoardId);
+  }
 
   const boardDBs: CanvasBoardDB[] = boards.map((board, index) => ({
     id: board.id,
@@ -387,8 +395,18 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const lastPos = useRef({ x: 0, y: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
+  const tabContainerRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef({ x: 0, y: 0 });
   const nodeStart = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    if (tabContainerRef.current) {
+      const activeTab = tabContainerRef.current.querySelector(`[data-board-id="${activeBoardId}"]`);
+      if (activeTab) {
+        activeTab.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+    }
+  }, [activeBoardId, boards]);
 
   const activeBoardTitle = boards.find(board => board.id === activeBoardId)?.title || 'Board 01';
   const [viewImage, setViewImage] = useState<{ content: string; name: string; color?: string; nodeId?: string; isBlob?: boolean } | null>(null);
@@ -1359,7 +1377,10 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
 
       </div>
 
-      <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide w-full max-w-[calc(100vw-120px)]">
+      <div 
+        ref={tabContainerRef}
+        className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide w-full max-w-[calc(100vw-120px)]"
+      >
         <button
           onClick={() => setShowBoardsModal(true)}
           className="flex-shrink-0 glass-panel flex items-center gap-1.5 whitespace-nowrap border-primary/30 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10"
@@ -1377,6 +1398,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         {boards.map(board => (
           <div
             key={board.id}
+            data-board-id={board.id}
             className={`relative flex-shrink-0 ${draggingBoardId === board.id ? 'opacity-50' : ''}`}
             draggable
             onDragStart={(e) => handleDragStart(board.id, e)}
