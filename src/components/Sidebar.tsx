@@ -8,6 +8,7 @@ import {
   FolderKanban,
   FlaskConical,
   Lightbulb,
+  Book,
   Sparkles,
   Radio,
   Settings,
@@ -15,10 +16,33 @@ import {
   Upload,
   RefreshCw,
   Target,
+  Palette,
+  Moon,
+  Sun,
+  CloudMoon,
+  Hexagon,
+  Waves,
+  Zap,
+  Crown,
+  Castle,
+  Gem,
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import { toast } from 'sonner';
 import { useAppMode } from '@/hooks/useAppMode';
+
+type ThemeMode = 'tokyo-night' | 'neon-holographic' | 'night-owl' | 'dracula' | 'one-dark' | 'midnight' | 'deep-ocean' | 'obsidian-pulse';
+
+const themes = [
+  { id: 'neon-holographic' as ThemeMode, name: 'Neon Holographic', icon: Sparkles, colors: 'from-cyan-500 to-purple-500' },
+  { id: 'tokyo-night' as ThemeMode, name: 'Ancient Kingdom', icon: Crown, colors: 'from-amber-500 to-yellow-400' },
+  { id: 'midnight' as ThemeMode, name: 'Midnight Code', icon: Moon, colors: 'from-teal-600 to-cyan-500' },
+  { id: 'deep-ocean' as ThemeMode, name: 'Deep Ocean AI', icon: Waves, colors: 'from-blue-600 to-cyan-400' },
+  { id: 'obsidian-pulse' as ThemeMode, name: 'Reading Mode', icon: Book, colors: 'from-red-600 to-amber-600' },
+  { id: 'night-owl' as ThemeMode, name: 'Executive', icon: Target, colors: 'from-amber-500 to-red-600' },
+  { id: 'dracula' as ThemeMode, name: 'Dracula', icon: Gem, colors: 'from-purple-600 to-pink-500' },
+  { id: 'one-dark' as ThemeMode, name: 'Bharat Tritya', icon: Castle, colors: 'from-orange-500 via-white to-green-500' }
+];
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Control Panel' },
@@ -32,7 +56,19 @@ const navItems = [
 const Sidebar = () => {
   const location = useLocation();
   const [showSettings, setShowSettings] = useState(false);
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
   const { playClickSound } = useAppMode();
+
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    return (localStorage.getItem('theme-mode') as ThemeMode) || 'neon-holographic';
+  });
+
+  const handleThemeChange = (newTheme: ThemeMode) => {
+    setTheme(newTheme);
+    localStorage.setItem('theme-mode', newTheme);
+    setShowThemeMenu(false);
+    window.location.reload();
+  };
 
   const handleSidebarClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('a, button, label')) {
@@ -69,7 +105,7 @@ const Sidebar = () => {
     try {
       const text = await file.text();
       const data = JSON.parse(text);
-      
+
       if (!data.boards && !data.nodes && !data.projects && !data.captures && !data.experiments) {
         toast.error('Invalid backup file');
         return;
@@ -79,7 +115,7 @@ const Sidebar = () => {
       toast.success('Backup imported!', {
         description: `${result.imported} items imported. Click Refresh to update UI.`,
       });
-      
+
       e.target.value = '';
     } catch (err) {
       console.error('Import failed:', err);
@@ -115,11 +151,10 @@ const Sidebar = () => {
                 animate={{ opacity: 1, x: 0 }}
                 whileHover={{ scale: 1.08, x: 4 }}
                 whileTap={{ scale: 0.92 }}
-                className={`relative w-12 h-12 rounded-lg flex items-center justify-center transition-all duration-300 group ${
-                  isActive
-                    ? 'bg-neon-cyan/15 border border-neon-cyan/40'
-                    : 'border border-transparent hover:border-neon-cyan/20'
-                }`}
+                className={`relative w-12 h-12 rounded-lg flex items-center justify-center transition-all duration-300 group ${isActive
+                  ? 'bg-neon-cyan/15 border border-neon-cyan/40'
+                  : 'border border-transparent hover:border-neon-cyan/20'
+                  }`}
               >
                 {/* Active indicator bar */}
                 {isActive && (
@@ -129,21 +164,20 @@ const Sidebar = () => {
                     transition={{ type: 'spring', stiffness: 300, damping: 30 }}
                   />
                 )}
-                
+
                 {/* Icon */}
                 <item.icon
-                  className={`w-5 h-5 transition-all duration-300 ${
-                    isActive 
-                      ? 'text-neon-cyan drop-shadow-[0_0_6px_hsl(185,100%,50%)]' 
-                      : 'text-muted-foreground group-hover:text-foreground'
-                  }`}
+                  className={`w-5 h-5 transition-all duration-300 ${isActive
+                    ? 'text-neon-cyan drop-shadow-[0_0_6px_hsl(185,100%,50%)]'
+                    : 'text-muted-foreground group-hover:text-foreground'
+                    }`}
                 />
-                
+
                 {/* Active glow */}
                 {isActive && (
                   <div className="absolute inset-0 rounded-lg bg-neon-cyan/5 animate-pulse" />
                 )}
-                
+
                 {/* Tooltip */}
                 <div className="absolute left-full ml-3 px-3 py-2 bg-card/95 backdrop-blur-xl border border-neon-cyan/20 rounded-lg text-xs font-medium opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 text-foreground shadow-[0_0_20px_hsl(185,100%,50%,0.15)]">
                   <span className="tech-readout text-neon-cyan mr-2">◆</span>
@@ -159,25 +193,23 @@ const Sidebar = () => {
       <div className="relative">
         <button
           onClick={() => setShowSettings(!showSettings)}
-          className={`w-12 h-12 rounded-lg flex items-center justify-center transition-all duration-300 group ${
-            showSettings
-              ? 'bg-neon-cyan/15 border border-neon-cyan/40'
-              : 'border border-transparent hover:border-neon-cyan/20'
-          }`}
+          className={`w-12 h-12 rounded-lg flex items-center justify-center transition-all duration-300 group ${showSettings
+            ? 'bg-neon-cyan/15 border border-neon-cyan/40'
+            : 'border border-transparent hover:border-neon-cyan/20'
+            }`}
         >
-          <Settings className={`w-5 h-5 transition-all duration-300 ${
-            showSettings 
-              ? 'text-neon-cyan drop-shadow-[0_0_6px_hsl(185,100%,50%)]' 
-              : 'text-muted-foreground group-hover:text-foreground'
-          }`} />
-          
+          <Settings className={`w-5 h-5 transition-all duration-300 ${showSettings
+            ? 'text-neon-cyan drop-shadow-[0_0_6px_hsl(185,100%,50%)]'
+            : 'text-muted-foreground group-hover:text-foreground'
+            }`} />
+
           {/* Tooltip */}
           <div className="absolute left-full ml-3 px-3 py-2 bg-card/95 backdrop-blur-xl border border-neon-cyan/20 rounded-lg text-xs font-medium opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 text-foreground shadow-[0_0_20px_hsl(185,100%,50%,0.15)]">
             <span className="tech-readout text-neon-cyan mr-2">◆</span>
             Settings
           </div>
         </button>
-        
+
         {/* Settings Dropdown - portal to render outside sidebar */}
         {showSettings && createPortal(
           <motion.div
@@ -196,7 +228,7 @@ const Sidebar = () => {
                   <Download className="w-3 h-3" />
                   Export
                 </button>
-                
+
                 <label className="w-full flex items-center gap-2 px-2 py-1.5 bg-neon-purple/10 border border-neon-purple/20 rounded text-neon-purple text-xs font-medium hover:bg-neon-purple/20 transition-colors cursor-pointer">
                   <Upload className="w-3 h-3" />
                   Import
@@ -207,7 +239,7 @@ const Sidebar = () => {
                     className="hidden"
                   />
                 </label>
-                
+
                 <button
                   onClick={() => window.location.reload()}
                   className="w-full flex items-center gap-2 px-2 py-1.5 bg-muted/20 border border-muted/30 rounded text-muted-foreground text-xs font-medium hover:bg-muted/40 transition-colors"
@@ -219,6 +251,47 @@ const Sidebar = () => {
             </div>
           </motion.div>,
           document.body
+        )}
+      </div>
+
+      {/* Theme Selector */}
+      <div className="relative mb-2">
+        <button
+          onClick={() => setShowThemeMenu(!showThemeMenu)}
+          className="w-10 h-10 rounded-lg bg-muted/20 border border-muted/30 flex items-center justify-center hover:bg-muted/40 transition-colors group"
+          title="Change Theme"
+        >
+          <Palette className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+        </button>
+
+        {showThemeMenu && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 bg-background/95 backdrop-blur-xl border border-glass-border rounded-lg p-1 shadow-xl min-w-[140px] flex flex-col gap-0.5"
+          >
+            {themes.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => handleThemeChange(t.id)}
+                className={`w-full flex items-center gap-2 px-3 py-2 rounded text-xs font-medium transition-colors ${theme === t.id
+                  ? 'bg-primary/20 text-primary border border-primary/30'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/20'
+                  }`}
+              >
+                <t.icon className="w-3.5 h-3.5" />
+                {t.name}
+              </button>
+            ))}
+          </motion.div>
+        )}
+
+        {/* Click outside to close */}
+        {showThemeMenu && (
+          <div
+            className="fixed inset-0 z-[-1]"
+            onClick={() => setShowThemeMenu(false)}
+          />
         )}
       </div>
 
