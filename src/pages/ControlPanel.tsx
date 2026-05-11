@@ -9,10 +9,12 @@ import {
   Cpu,
   Database,
   Wifi,
+  Zap,
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import { toast } from 'sonner';
 import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts';
+import { PageWrapper, PageItem } from '@/components/PageWrapper';
 
 // Generate chart data from real data (last 6 months)
 const generateChartData = (captures: any[], projects: any[], experiments: any[]) => {
@@ -207,13 +209,9 @@ const ControlPanel = () => {
   }
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <PageWrapper className="max-w-6xl mx-auto">
       {/* Header with glitch effect */}
-      <motion.div
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.4 }}
-        className="mb-8 relative"
-      >
+      <PageItem className="mb-8 relative">
         {/* Decorative lines */}
         <div className="absolute -left-4 top-2 w-12 h-px bg-gradient-to-r from-neon-cyan/0 to-neon-cyan/50" />
         <div className="absolute -left-4 top-4 w-8 h-px bg-gradient-to-r from-neon-purple/0 to-neon-purple/30" />
@@ -223,15 +221,10 @@ const ControlPanel = () => {
           <span className="text-xs ml-2 font-mono text-muted-foreground">v2.0</span>
         </h1>
         <p className="text-muted-foreground mt-1 tech-readout">Innovation Operating System • Jarvis Protocol</p>
-      </motion.div>
+      </PageItem>
 
       {/* System Status - Jarvis HUD style */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ delay: 0.1, duration: 0.5 }}
-        className="glass-panel-strong p-3 mb-6 relative overflow-hidden"
-      >
+      <PageItem className="glass-panel-strong p-3 mb-6 relative overflow-hidden">
         {/* Animated border glow */}
         <div className="absolute inset-0 pointer-events-none" style={{ 
           background: 'linear-gradient(90deg, hsl(var(--neon-cyan) / 0), hsl(var(--neon-cyan) / 0.1), hsl(var(--neon-cyan) / 0))',
@@ -292,26 +285,21 @@ const ControlPanel = () => {
             </span>
           </div>
         </div>
-      </motion.div>
+      </PageItem>
 
       {/* Stats Grid with staggered animations */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <PageItem className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <StatCard icon={FolderKanban} label="Active Projects" value={activeProjects} trend="" color="neon-cyan" delay={0.15} unit="PROJ" />
         <StatCard icon={FlaskConical} label="Active Experiments" value={activeExperiments} trend="" color="neon-purple" delay={0.2} unit="EXP" />
         <StatCard icon={TrendingUp} label="Success Rate" value={successRate} trend="" color="neon-green" delay={0.25} unit="%" />
         <StatCard icon={Activity} label="Mind Captures" value={captures.length} trend="" color="neon-amber" delay={0.3} unit="ENT" />
-      </div>
+      </PageItem>
 
 
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35, duration: 0.5 }}
-          className="glass-panel p-6 relative"
-        >
+        <PageItem className="glass-panel p-6 relative">
           {/* HUD corner */}
           <div className="absolute top-2 right-2 tech-readout text-neon-cyan/40">CHART_01</div>
           
@@ -344,14 +332,9 @@ const ControlPanel = () => {
               <Area type="monotone" dataKey="projects" stroke="hsl(270, 60%, 60%)" fillOpacity={1} fill="url(#colorProjects)" strokeWidth={2} />
             </AreaChart>
           </ResponsiveContainer>
-        </motion.div>
+        </PageItem>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4, duration: 0.5 }}
-          className="glass-panel p-6 relative"
-        >
+        <PageItem className="glass-panel p-6 relative">
           {/* HUD corner */}
           <div className="absolute top-2 right-2 tech-readout text-neon-purple/40">LOG_01</div>
           
@@ -392,9 +375,9 @@ const ControlPanel = () => {
               </motion.div>
             )))}
           </div>
-        </motion.div>
+        </PageItem>
       </div>
-    </div>
+    </PageWrapper>
   );
 };
 

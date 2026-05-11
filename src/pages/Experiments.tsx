@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, XCircle, Loader2, PauseCircle, Edit3, Trash2, Plus } from 'lucide-react';
+import { CheckCircle2, XCircle, Loader2, PauseCircle, Edit3, Trash2, Plus, FlaskConical } from 'lucide-react';
 import { type Experiment } from '@/lib/mockData';
 import { db } from '@/lib/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
+import { PageWrapper, PageItem } from '@/components/PageWrapper';
 
 const statusConfig = {
   active:  { icon: Loader2,       color: 'text-neon-cyan',   bg: 'bg-neon-cyan/10',   border: 'border-neon-cyan/20',   label: 'Active',  animate: true  },
@@ -98,20 +99,20 @@ const Experiments = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto">
-      <motion.div animate={{ opacity: 1 }} className="mb-6 flex items-center justify-between">
+    <PageWrapper className="max-w-4xl mx-auto">
+      <PageItem className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground"><span className="neon-text">Experiments</span></h1>
           <p className="text-muted-foreground mt-1">Lab core — test hypotheses, learn, iterate</p>
         </div>
         <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={handleAdd}
           className="flex items-center gap-2 px-4 py-2 bg-primary/15 border border-primary/30 rounded-lg text-primary text-sm font-medium hover:bg-primary/25 transition-colors">
-          <Plus className="w-4 h-4" /> New Experiment
+          <FlaskConical className="w-4 h-4" /> New Experiment
         </motion.button>
-      </motion.div>
+      </PageItem>
 
       {/* Status filter tabs */}
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="flex gap-2 mb-8 flex-wrap">
+      <PageItem className="flex gap-2 mb-8 flex-wrap">
         <button
           onClick={() => setStatusFilter('all')}
           className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${statusFilter === 'all' ? 'bg-primary/15 text-primary border-primary/30' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}
@@ -132,7 +133,7 @@ const Experiments = () => {
             </button>
           );
         })}
-      </motion.div>
+      </PageItem>
 
       <div className="relative">
         <div className="absolute left-6 top-0 bottom-0 w-px bg-glass-border" />
@@ -207,7 +208,7 @@ const Experiments = () => {
         ]}
         initialValues={editTarget ? { title: editTarget.title, hypothesis: editTarget.hypothesis, buildSummary: editTarget.buildSummary, result: editTarget.result, decision: editTarget.decision, status: editTarget.status } : {}}
         onSave={handleEdit} />
-    </div>
+    </PageWrapper>
   );
 };
 

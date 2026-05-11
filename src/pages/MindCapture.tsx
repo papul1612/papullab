@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Brain, Send, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2, Search, X } from 'lucide-react';
+import { Brain, Send, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2, Search, X, PenLine } from 'lucide-react';
 import { categorizeThought, type MindEntry } from '@/lib/mockData';
 import { db } from '@/lib/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
+import { PageWrapper, PageItem } from '@/components/PageWrapper';
 
 const categoryConfig: Record<string, { color: string; bg: string; border: string }> = {
   idea: { color: 'text-neon-cyan', bg: 'bg-neon-cyan/10', border: 'border-neon-cyan/20' },
@@ -124,13 +125,13 @@ const MindCapture = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto">
-      <motion.div animate={{ opacity: 1 }} className="mb-8">
+    <PageWrapper className="max-w-4xl mx-auto">
+      <PageItem className="mb-8">
         <h1 className="text-3xl font-bold text-foreground">Mind <span className="neon-text">Capture</span></h1>
         <p className="text-muted-foreground mt-1">Capture your thoughts. The system will organize them.</p>
-      </motion.div>
+      </PageItem>
 
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="glass-panel-strong p-6 mb-8 neon-glow">
+      <PageItem className="glass-panel-strong p-6 mb-8 neon-glow">
         <div className="flex items-center gap-2 mb-3">
           <Brain className="w-4 h-4 text-primary" />
           <span className="text-sm font-medium text-foreground">What's on your mind?</span>
@@ -150,13 +151,13 @@ const MindCapture = () => {
           </div>
           <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={handleCapture}
             className="flex items-center gap-2 px-5 py-2.5 bg-primary/15 border border-primary/30 rounded-lg text-primary text-sm font-medium hover:bg-primary/25 transition-colors">
-            <Send className="w-4 h-4" /> Capture Thought
+            <PenLine className="w-4 h-4" /> Capture Thought
           </motion.button>
         </div>
-      </motion.div>
+      </PageItem>
 
       {/* Search bar */}
-      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="relative mb-4">
+      <PageItem className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
         <input
           type="text"
@@ -170,9 +171,9 @@ const MindCapture = () => {
             <X className="w-3.5 h-3.5" />
           </button>
         )}
-      </motion.div>
+      </PageItem>
 
-      <div className="flex gap-2 mb-6 flex-wrap">
+      <PageItem className="flex gap-2 mb-6 flex-wrap">
         <motion.button whileTap={{ scale: 0.95 }} onClick={() => setFilter(null)}
           className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${!filter ? 'bg-primary/15 text-primary border-primary/30' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}>
           All ({entries.length})
@@ -183,7 +184,7 @@ const MindCapture = () => {
             {cat} ({entries.filter((e) => e.category === cat).length})
           </motion.button>
         ))}
-      </div>
+      </PageItem>
 
       {/* Search result count */}
       {search && (
@@ -192,7 +193,7 @@ const MindCapture = () => {
         </motion.p>
       )}
 
-      <div className="space-y-3">
+      <PageItem className="space-y-3">
         <AnimatePresence>
           {filtered.map((entry, i) => (
             <motion.div key={entry.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
@@ -232,7 +233,7 @@ const MindCapture = () => {
             <p className="text-sm">{search ? `No captures match "${search}"` : 'No captures yet — start writing!'}</p>
           </motion.div>
         )}
-      </div>
+      </PageItem>
 
       <ConfirmDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}
         title="Delete Mind Entry?" description="This thought will be permanently removed from your mind space."
@@ -245,7 +246,7 @@ const MindCapture = () => {
         ]}
         initialValues={editTarget ? { content: editTarget.content, category: editTarget.category } : {}}
         onSave={handleEdit} />
-    </div>
+    </PageWrapper>
   );
 };
 
