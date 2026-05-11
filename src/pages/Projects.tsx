@@ -620,7 +620,7 @@ const Projects = () => {
 
   return (
     <div className="max-w-7xl mx-auto">
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mb-8 flex items-center justify-between">
+      <motion.div animate={{ opacity: 1 }} className="mb-8 flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground"><span className="neon-text">Projects</span></h1>
           <p className="text-muted-foreground mt-1">Execution engine - from idea to live</p>
@@ -632,11 +632,10 @@ const Projects = () => {
       </motion.div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-        {statusColumns.map((col, ci) => (            <motion.div 
+        {statusColumns.map((col, ci) => (
+          <motion.div 
             key={col.key} 
-            initial={{ opacity: 0, y: 20 }} 
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: ci * 0.1 }}
             className="flex flex-col rounded-lg transition-colors"
             data-status-column={col.key}
           >
@@ -649,6 +648,7 @@ const Projects = () => {
               <AnimatePresence>
                 {projects.filter((p) => p.status === col.key).map((project) => (
                   <ProjectCard 
+                    key={project.id}
                     project={project} 
                     onClick={() => { 
                       if (mode === 'focus') {
@@ -734,7 +734,11 @@ const Projects = () => {
 
       <AnimatePresence>
         {(currentSelectedProject || selectedProject) && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          <motion.div 
+            key="project-modal-overlay"
+            initial={{ opacity: 0 }} 
+            animate={{ opacity: 1 }} 
+            exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm"
             onClick={() => setSelectedProject(null)}>
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
@@ -868,6 +872,7 @@ const Projects = () => {
                               <AnimatePresence>
                                 {showBoardDropdown && (
                                   <motion.div 
+                                    key="board-dropdown"
                                     initial={{ opacity: 0, y: -5 }}
                                     animate={{ opacity: 1, y: 0 }}
                                     exit={{ opacity: 0, y: -5 }}

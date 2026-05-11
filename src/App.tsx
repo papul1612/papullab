@@ -18,12 +18,12 @@ import NotFound from "./pages/NotFound";
 const queryClient = new QueryClient();
 
 const App = () => {
-  const [bootComplete, setBootComplete] = useState(false);
+  const [bootComplete, setBootComplete] = useState(() => {
+    return !!sessionStorage.getItem('systemBootComplete');
+  });
 
-  useEffect(() => {
-    const booted = sessionStorage.getItem('systemBootComplete');
-    if (booted) setBootComplete(true);
-  }, []);
+  // No longer need to check in useEffect since it's initialized synchronously
+
 
   const handleBootComplete = () => {
     setBootComplete(true);
@@ -33,7 +33,7 @@ const App = () => {
   return (
     <>
       {!bootComplete && <SystemBoot onComplete={handleBootComplete} />}
-      <div className={bootComplete ? 'transition-all duration-500' : 'blur-md scale-[1.02]'}>
+      <div className={bootComplete ? '' : 'blur-md scale-[1.02] transition-all duration-500'}>
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             <Toaster />

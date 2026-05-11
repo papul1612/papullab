@@ -284,6 +284,7 @@ const RichTextEditor = ({ value, onChange, autoFocus, className, style, placehol
           <AnimatePresence>
             {colorDropdownOpen && (
               <motion.div 
+                key="color-dropdown"
                 initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 5 }}
                 className="absolute top-full left-1/2 -translate-x-1/2 mt-1 flex gap-1 p-1 bg-background/95 border border-neon-cyan/30 z-50 shadow-[0_8px_32px_rgba(0,0,0,0.8)] rounded-lg"
               >
@@ -317,6 +318,7 @@ const RichTextEditor = ({ value, onChange, autoFocus, className, style, placehol
           <AnimatePresence>
             {fontDropdownOpen && (
               <motion.div 
+                key="font-dropdown"
                 initial={{ opacity: 0, y: -5 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -5 }}
@@ -2454,12 +2456,6 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   );
 };
 
-// Loading state component - separate from main component to avoid hooks issues
-const LoadingState = () => (
-  <div className="flex h-[calc(100vh-2rem)] min-h-[720px] w-full items-center justify-center">
-    <div className="text-muted-foreground animate-pulse">Loading canvas...</div>
-  </div>
-);
 
 const MindCanvas = () => {
   const [isLoading, setIsLoading] = useState(true);
@@ -2489,7 +2485,11 @@ const MindCanvas = () => {
   }, [searchParams]);
 
   if (isLoading || !canvasState) {
-    return <LoadingState />;
+    return (
+      <div className="flex h-[calc(100vh-2rem)] min-h-[720px] w-full items-center justify-center">
+        <div className="text-muted-foreground animate-pulse">Loading canvas...</div>
+      </div>
+    );
   }
 
   return <CanvasContent initialData={canvasState} />;
