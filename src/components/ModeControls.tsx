@@ -43,6 +43,7 @@ const ModeControls = () => {
       <AnimatePresence>
         {mode !== 'normal' && (
           <motion.div
+            key="mode-indicator"
             initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.8 }}
@@ -113,6 +114,7 @@ const ModeControls = () => {
         <AnimatePresence>
           {showDropdown && (
             <motion.div
+              key="sound-dropdown"
               initial={{ opacity: 0, y: 10, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.95 }}

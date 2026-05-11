@@ -125,7 +125,7 @@ const MindCapture = () => {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mb-8">
+      <motion.div animate={{ opacity: 1 }} className="mb-8">
         <h1 className="text-3xl font-bold text-foreground">Mind <span className="neon-text">Capture</span></h1>
         <p className="text-muted-foreground mt-1">Capture your thoughts. The system will organize them.</p>
       </motion.div>

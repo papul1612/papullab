@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Target, Plus, Trash2, Edit3, ChevronDown, ChevronUp, Check, TrendingUp, AlertTriangle, XCircle, Loader2 } from 'lucide-react';
-import { db, type ObjectiveDB, type KeyResultDB } from '@/lib/db';
+import { db } from '@/lib/db';
+import type { ObjectiveDB, KeyResultDB } from '@/lib/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -197,7 +198,7 @@ export default function OKRs() {
   return (
     <div className="max-w-4xl mx-auto">
       {/* Header */}
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mb-6 flex items-center justify-between">
+      <motion.div animate={{ opacity: 1 }} className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground font-display tracking-wide">
             <span className="neon-text">OKRs</span>
@@ -223,7 +224,11 @@ export default function OKRs() {
       {/* Objective add/edit form */}
       <AnimatePresence>
         {showObjForm && (
-          <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
+          <motion.div
+            key="objective-form"
+            initial={{ opacity: 0, y: -10 }} 
+            animate={{ opacity: 1, y: 0 }} 
+            exit={{ opacity: 0, y: -10 }}
             className="glass-panel-strong p-5 mb-6 border border-primary/30 neon-glow">
             <h3 className="text-sm font-semibold text-foreground mb-4">{editObj ? 'Edit Objective' : 'New Objective'} — <span className="text-neon-cyan">{quarter}</span></h3>
             <div className="space-y-3">
@@ -258,7 +263,12 @@ export default function OKRs() {
       <div className="space-y-4">
         <AnimatePresence>
           {filteredObjs.length === 0 ? (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-center py-20 text-muted-foreground">
+            <motion.div 
+              key="empty-objectives"
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              className="text-center py-20 text-muted-foreground"
+            >
               <Target className="w-10 h-10 mx-auto mb-3 opacity-20" />
               <p className="text-sm">No objectives for {quarter} yet.</p>
               <button onClick={openNewObj} className="mt-3 text-sm text-primary hover:underline">+ Add your first objective</button>
@@ -319,7 +329,13 @@ export default function OKRs() {
                 {/* Key Results */}
                 <AnimatePresence>
                   {isOpen && (
-                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }}>
+                    <motion.div 
+                      key={`krs-${obj.id}`}
+                      initial={{ height: 0, opacity: 0 }} 
+                      animate={{ height: 'auto', opacity: 1 }} 
+                      exit={{ height: 0, opacity: 0 }} 
+                      transition={{ duration: 0.2 }}
+                    >
                       <div className="border-t border-glass-border px-5 pb-3 pt-2 space-y-0.5">
                         {krs.length === 0 && addKrFor !== obj.id && (
                           <p className="text-xs text-muted-foreground py-2">No key results yet — add one below.</p>
@@ -331,7 +347,13 @@ export default function OKRs() {
                         {/* Add KR form */}
                         <AnimatePresence>
                           {addKrFor === obj.id ? (
-                            <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="pt-3 space-y-2">
+                            <motion.div 
+                              key="add-kr-form"
+                              initial={{ opacity: 0, y: -6 }} 
+                              animate={{ opacity: 1, y: 0 }} 
+                              exit={{ opacity: 0 }} 
+                              className="pt-3 space-y-2"
+                            >
                               <input value={krTitle} onChange={e => setKrTitle(e.target.value)} placeholder="Key result title…"
                                 className="w-full bg-muted/20 border border-glass-border rounded-lg px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 transition-colors" />
                               <div className="flex gap-2">
@@ -365,7 +387,7 @@ export default function OKRs() {
 
       {/* Summary footer */}
       {filteredObjs.length > 0 && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }}
+        <motion.div animate={{ opacity: 1 }}
           className="mt-8 glass-panel p-4 flex items-center gap-6 text-xs text-muted-foreground">
           <span className="tech-readout">QUARTER SUMMARY</span>
           {(Object.keys(statusCfg) as ObjStatus[]).map(s => {

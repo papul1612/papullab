@@ -89,9 +89,7 @@ const Sidebar = () => {
 
   return (
     <motion.aside
-      initial={{ x: -80, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
-      transition={{ duration: 0.6, ease: 'easeOut' }}
       className="fixed left-0 top-0 h-full w-20 glass-panel-strong border-r border-neon-cyan/10 z-40 flex flex-col items-center py-4 gap-2"
       onClick={handleSidebarClick}
     >
@@ -114,9 +112,7 @@ const Sidebar = () => {
           return (
             <NavLink key={item.to} to={item.to}>
               <motion.div
-                initial={{ opacity: 0, x: -20 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.1 * index, duration: 0.4 }}
                 whileHover={{ scale: 1.08, x: 4 }}
                 whileTap={{ scale: 0.92 }}
                 className={`relative w-12 h-12 rounded-lg flex items-center justify-center transition-all duration-300 group ${

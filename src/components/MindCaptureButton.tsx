@@ -29,6 +29,7 @@ const MindCaptureButton = () => {
       <AnimatePresence>
         {captured && (
           <motion.div
+            key="capture-feedback"
             initial={{ opacity: 0, y: 50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.9 }}
@@ -49,6 +50,7 @@ const MindCaptureButton = () => {
       <AnimatePresence>
         {isOpen && (
           <motion.div
+            key="capture-input"
             initial={{ opacity: 0, y: 20, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.9 }}
