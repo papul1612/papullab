@@ -245,7 +245,7 @@
     --muted-foreground: 0 0% 40%;
 
     /* India Green (#138808) */
-    --accent: 145 70% 35%;
+    --accent: 145 75% 38%;
     --accent-foreground: 40 20% 98%;
 
     --destructive: 0 70% 45%;
@@ -257,15 +257,15 @@
 
     --radius: 0.5rem;
 
-    /* Aesthetic warm colors */
-    --neon-cyan: 180 70% 45%;
-    --neon-purple: 280 50% 45%;
-    --neon-green: 145 60% 38%;
-    --neon-amber: 35 90% 48%;
-    --neon-red: 15 80% 50%;
+    /* Indian flag tricolor */
+    --neon-cyan: 145 75% 38%;
+    --neon-purple: 145 60% 45%;
+    --neon-green: 145 75% 38%;
+    --neon-amber: 25 100% 50%;
+    --neon-red: 0 70% 45%;
 
     --glass-bg: 40 10% 88%;
-    --glass-border: 40 15% 75%;
+    --glass-border: 145 30% 72%;
 
     --sidebar-background: 25 30% 92%;
     --sidebar-foreground: 0 0% 20%;

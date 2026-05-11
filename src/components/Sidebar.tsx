@@ -212,44 +212,50 @@ const Sidebar = () => {
 
         {/* Settings Dropdown - portal to render outside sidebar */}
         {showSettings && createPortal(
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="fixed left-[84px] top-[75%] w-48"
-            style={{ zIndex: 9999 }}
-          >
-            <div className="glass-panel-strong p-3 border border-neon-cyan/30 shadow-lg bg-card">
-              <div className="text-[10px] text-muted-foreground tech-readout mb-2">DATA BACKUP</div>
-              <div className="space-y-1.5">
-                <button
-                  onClick={handleExport}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 bg-neon-cyan/10 border border-neon-cyan/20 rounded text-neon-cyan text-xs font-medium hover:bg-neon-cyan/20 transition-colors"
-                >
-                  <Download className="w-3 h-3" />
-                  Export
-                </button>
+          <>
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="fixed left-[84px] top-[75%] w-48"
+              style={{ zIndex: 9999 }}
+            >
+              <div className="glass-panel-strong p-3 border border-neon-cyan/30 shadow-lg bg-card">
+                <div className="text-[10px] text-muted-foreground tech-readout mb-2">DATA BACKUP</div>
+                <div className="space-y-1.5">
+                  <button
+                    onClick={handleExport}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 bg-neon-cyan/10 border border-neon-cyan/20 rounded text-neon-cyan text-xs font-medium hover:bg-neon-cyan/20 transition-colors"
+                  >
+                    <Download className="w-3 h-3" />
+                    Export
+                  </button>
 
-                <label className="w-full flex items-center gap-2 px-2 py-1.5 bg-neon-purple/10 border border-neon-purple/20 rounded text-neon-purple text-xs font-medium hover:bg-neon-purple/20 transition-colors cursor-pointer">
-                  <Upload className="w-3 h-3" />
-                  Import
-                  <input
-                    type="file"
-                    accept=".json"
-                    onChange={handleImport}
-                    className="hidden"
-                  />
-                </label>
+                  <label className="w-full flex items-center gap-2 px-2 py-1.5 bg-neon-purple/10 border border-neon-purple/20 rounded text-neon-purple text-xs font-medium hover:bg-neon-purple/20 transition-colors cursor-pointer">
+                    <Upload className="w-3 h-3" />
+                    Import
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={handleImport}
+                      className="hidden"
+                    />
+                  </label>
 
-                <button
-                  onClick={() => window.location.reload()}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 bg-muted/20 border border-muted/30 rounded text-muted-foreground text-xs font-medium hover:bg-muted/40 transition-colors"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  Refresh
-                </button>
+                  <button
+                    onClick={() => window.location.reload()}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 bg-muted/20 border border-muted/30 rounded text-muted-foreground text-xs font-medium hover:bg-muted/40 transition-colors"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Refresh
+                  </button>
+                </div>
               </div>
-            </div>
-          </motion.div>,
+            </motion.div>
+            <div
+              className="fixed inset-0 z-[9998] cursor-default"
+              onClick={() => setShowSettings(false)}
+            />
+          </>,
           document.body
         )}
       </div>
@@ -264,34 +270,33 @@ const Sidebar = () => {
           <Palette className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
         </button>
 
-        {showThemeMenu && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 bg-background/95 backdrop-blur-xl border border-glass-border rounded-lg p-1 shadow-xl min-w-[140px] flex flex-col gap-0.5"
-          >
-            {themes.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => handleThemeChange(t.id)}
-                className={`w-full flex items-center gap-2 px-3 py-2 rounded text-xs font-medium transition-colors ${theme === t.id
-                  ? 'bg-primary/20 text-primary border border-primary/30'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/20'
-                  }`}
-              >
-                <t.icon className="w-3.5 h-3.5" />
-                {t.name}
-              </button>
-            ))}
-          </motion.div>
-        )}
-
-        {/* Click outside to close */}
-        {showThemeMenu && (
-          <div
-            className="fixed inset-0 z-[-1]"
-            onClick={() => setShowThemeMenu(false)}
-          />
+        {showThemeMenu && createPortal(
+          <>
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="fixed left-[84px] bottom-16 bg-background/95 backdrop-blur-xl border border-glass-border rounded-lg shadow-xl min-w-[140px] flex flex-col z-[9999]"
+            >
+              {themes.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => handleThemeChange(t.id)}
+                  className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-medium transition-colors ${theme === t.id
+                    ? 'bg-primary/20 text-primary border border-primary/30'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/20'
+                    }`}
+                >
+                  <t.icon className="w-3.5 h-3.5" />
+                  {t.name}
+                </button>
+              ))}
+            </motion.div>
+            <div
+              className="fixed inset-0 z-[9998] cursor-default"
+              onClick={() => setShowThemeMenu(false)}
+            />
+          </>,
+          document.body
         )}
       </div>
 
