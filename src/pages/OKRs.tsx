@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, Plus, Trash2, Edit3, ChevronDown, ChevronUp, Check, TrendingUp, AlertTriangle, XCircle, Loader2 } from 'lucide-react';
+import { Target, Plus, Trash2, Edit3, ChevronDown, ChevronUp, Check, TrendingUp, AlertTriangle, XCircle, Loader2, TrendingDown } from 'lucide-react';
 import { db } from '@/lib/db';
 import type { ObjectiveDB, KeyResultDB } from '@/lib/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { PageWrapper, PageItem } from '@/components/PageWrapper';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -196,9 +197,9 @@ export default function OKRs() {
   );
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <PageWrapper className="max-w-4xl mx-auto">
       {/* Header */}
-      <motion.div animate={{ opacity: 1 }} className="mb-6 flex items-center justify-between">
+      <PageItem className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground font-display tracking-wide">
             <span className="neon-text">OKRs</span>
@@ -207,19 +208,19 @@ export default function OKRs() {
         </div>
         <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={openNewObj}
           className="flex items-center gap-2 px-4 py-2 bg-primary/15 border border-primary/30 rounded-lg text-primary text-sm font-medium hover:bg-primary/25 transition-colors">
-          <Plus className="w-4 h-4" /> New Objective
+          <TrendingDown className="w-4 h-4" /> New Objective
         </motion.button>
-      </motion.div>
+      </PageItem>
 
       {/* Quarter filter */}
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="flex gap-2 mb-8 overflow-x-auto pb-1">
+      <PageItem className="flex gap-2 mb-8 overflow-x-auto pb-1">
         {quarters.map(q => (
           <button key={q} onClick={() => setQuarter(q)}
             className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors border ${quarter === q ? 'bg-primary/15 text-primary border-primary/30' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}>
             {q}
           </button>
         ))}
-      </motion.div>
+      </PageItem>
 
       {/* Objective add/edit form */}
       <AnimatePresence>
@@ -387,8 +388,7 @@ export default function OKRs() {
 
       {/* Summary footer */}
       {filteredObjs.length > 0 && (
-        <motion.div animate={{ opacity: 1 }}
-          className="mt-8 glass-panel p-4 flex items-center gap-6 text-xs text-muted-foreground">
+        <PageItem className="mt-8 glass-panel p-4 flex items-center gap-6 text-xs text-muted-foreground">
           <span className="tech-readout">QUARTER SUMMARY</span>
           {(Object.keys(statusCfg) as ObjStatus[]).map(s => {
             const count = filteredObjs.filter(o => o.status === s).length;
@@ -404,7 +404,7 @@ export default function OKRs() {
               {filteredObjs.length > 0 ? Math.round(filteredObjs.reduce((s, o) => s + objProgress(o.id), 0) / filteredObjs.length) : 0}%
             </span>
           </span>
-        </motion.div>
+        </PageItem>
       )}
 
       <ConfirmDialog
@@ -418,6 +418,6 @@ export default function OKRs() {
           else deleteKR(deleteTarget.id);
         }}
       />
-    </div>
+    </PageWrapper>
   );
 }

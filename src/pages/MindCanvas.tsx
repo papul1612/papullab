@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, Download, GripVertical, Ban, RotateCw, Palette, Bold, Italic, Underline, List, ChevronDown, AlignLeft, Undo2, Redo2, Maximize, Copy } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Edit3, Trash2, X, StickyNote, MousePointer, Pin, Type, Link, Unlink, Plus, Image, Eye, Upload, Download, GripVertical, Ban, RotateCw, Palette, Bold, Italic, Underline, List, ChevronDown, AlignLeft, Undo2, Redo2, Maximize, Copy, LayoutGrid } from 'lucide-react';
 import { mockCanvasNodes, type CanvasNode } from '@/lib/mockData';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { TextReveal } from '@/components/TextReveal';
@@ -1369,7 +1369,12 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
   ];
 
   return (
-    <div className="flex h-[calc(100vh-2rem)] min-h-[720px] w-full flex-col">
+    <motion.div 
+      initial={{ opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, ease: [0.25, 0.46, 0.45, 0.94] }}
+      className="flex h-[calc(100vh-2rem)] min-h-[720px] w-full flex-col"
+    >
       {/* Header */}
       <div className="mb-3 flex items-start justify-between gap-3 px-1 flex-shrink-0">
         <div>
@@ -1380,14 +1385,13 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
       </div>
 
       <div 
-        ref={tabContainerRef}
         className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 flex-shrink-0 scrollbar-hide w-full max-w-[calc(100vw-120px)]"
       >
         <button
           onClick={() => setShowBoardsModal(true)}
           className="flex-shrink-0 glass-panel flex items-center gap-1.5 whitespace-nowrap border-primary/30 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10"
         >
-          <List className="h-3.5 w-3.5" />
+          <LayoutGrid className="h-3.5 w-3.5" />
           All Boards
         </button>
         <button
@@ -2452,7 +2456,7 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
         className="hidden"
         onChange={handleFileSelect}
       />
-    </div>
+    </motion.div>
   );
 };
 

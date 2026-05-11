@@ -2,12 +2,13 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TextReveal } from '@/components/TextReveal';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FolderKanban, GripVertical, Plus, FlaskConical, Lightbulb, Edit3, Trash2, Loader2, Link2, X, ArrowRight, Search, Target, Check, PlusCircle, LayoutDashboard, ExternalLink, ChevronDown } from 'lucide-react';
+import { FolderKanban, GripVertical, Plus, FlaskConical, Lightbulb, Edit3, Trash2, Loader2, Link2, X, ArrowRight, Search, Target, Check, PlusCircle, LayoutDashboard, ExternalLink, ChevronDown, Rocket } from 'lucide-react';
 import { type Project, type MindEntry, type Experiment, type ProjectGoal } from '@/lib/mockData';
 import { db, type ProjectDB, type CanvasBoardDB } from '@/lib/db';
 import { useAppMode } from '@/hooks/useAppMode';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
+import { PageWrapper, PageItem } from '@/components/PageWrapper';
 
 // Map between UI status and DB status
 const uiToDbStatus: Record<string, ProjectDB['status']> = {
@@ -619,23 +620,22 @@ const Projects = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto">
-      <motion.div animate={{ opacity: 1 }} className="mb-8 flex items-center justify-between">
+    <PageWrapper className="max-w-7xl mx-auto">
+      <PageItem className="mb-8 flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground"><span className="neon-text">Projects</span></h1>
           <p className="text-muted-foreground mt-1">Execution engine - from idea to live</p>
         </div>
         <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={handleAdd}
           className="flex items-center gap-2 px-4 py-2 bg-primary/15 border border-primary/30 rounded-lg text-primary text-sm font-medium hover:bg-primary/25 transition-colors">
-          <Plus className="w-4 h-4" /> New Project
+          <Rocket className="w-4 h-4" /> New Project
         </motion.button>
-      </motion.div>
+      </PageItem>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         {statusColumns.map((col, ci) => (
-          <motion.div 
+          <PageItem 
             key={col.key} 
-            animate={{ opacity: 1, y: 0 }}
             className="flex flex-col rounded-lg transition-colors"
             data-status-column={col.key}
           >
@@ -675,7 +675,7 @@ const Projects = () => {
                 ))}
               </AnimatePresence>
             </div>
-          </motion.div>
+          </PageItem>
         ))}
       </div>
 
@@ -1148,7 +1148,7 @@ const Projects = () => {
         ]}
         initialValues={editTarget ? { title: editTarget.title, description: editTarget.description, status: editTarget.status } : {}}
         onSave={handleEdit} />
-    </div>
+    </PageWrapper>
   );
 };
 
