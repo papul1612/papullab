@@ -22,8 +22,13 @@ const App = () => {
     return !!sessionStorage.getItem('systemBootComplete');
   });
 
-  // No longer need to check in useEffect since it's initialized synchronously
-
+  // Apply theme on mount
+  useEffect(() => {
+    const savedTheme = localStorage.getItem('theme-mode') || 'neon-holographic';
+    if (savedTheme && savedTheme !== 'neon-holographic') {
+      document.documentElement.setAttribute('data-theme', savedTheme);
+    }
+  }, []);
 
   const handleBootComplete = () => {
     setBootComplete(true);
