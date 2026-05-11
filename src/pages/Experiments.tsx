@@ -135,8 +135,21 @@ const Experiments = () => {
         })}
       </PageItem>
 
-      <div className="relative">
-        <div className="absolute left-6 top-0 bottom-0 w-px bg-glass-border" />
+      <motion.div 
+        initial={{ opacity: 0, height: 0 }}
+        animate={{ opacity: 1, height: 'auto' }}
+        transition={{ delay: 0.3, duration: 0.5 }}
+        className="relative"
+      >
+        <div className="absolute left-6 top-0 bottom-0 w-px bg-glass-border">
+          <motion.div 
+            initial={{ scaleY: 0 }}
+            animate={{ scaleY: 1 }}
+            transition={{ delay: 0.4, duration: 0.6 }}
+            className="absolute inset-0 bg-gradient-to-b from-neon-cyan/0 via-neon-cyan/50 to-neon-cyan/0" 
+            style={{ transformOrigin: 'top' }}
+          />
+        </div>
         <AnimatePresence mode="popLayout">
           {filtered.map((exp, i) => {
             const config = statusConfig[exp.status];
@@ -180,7 +193,7 @@ const Experiments = () => {
             No {statusFilter !== 'all' ? statusConfig[statusFilter].label.toLowerCase() : ''} experiments yet.
           </motion.div>
         )}
-      </div>
+      </motion.div>
 
       <ConfirmDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}
         title="Delete Experiment?" description="This experiment and all its data will be permanently removed."
