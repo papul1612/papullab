@@ -86,6 +86,12 @@ interface ChatSession {
 
 const PROVIDERS: { id: AIProvider; label: string; placeholder: string; hint: string }[] = [
   {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    placeholder: 'sk-or-v1-...',
+    hint: 'Get key at openrouter.ai (supports auto-beta, claude, llama, etc.)',
+  },
+  {
     id: 'gemini',
     label: 'Google Gemini',
     placeholder: 'AIzaSy...',
@@ -209,7 +215,8 @@ const JarvisAI = () => {
     try {
       const health = await checkBackendHealth();
       setBackendStatus(health);
-      if (health.online && health.model) {
+      const savedModel = localStorage.getItem('jarvis-selected-model');
+      if (health.online && health.model && !savedModel) {
         setSelectedModel(health.model);
       }
       return health;
@@ -362,11 +369,12 @@ const JarvisAI = () => {
         .map(m => ({ role: m.role, content: m.content }));
       chatHistory.push({ role: 'user', content: messageText });
 
-      let streamAccumulated = '';
+      const activeProvider = configForm.provider || backendStatus?.provider || config?.provider || 'openrouter';
+      const activeModel = selectedModel || backendStatus?.model || PROVIDER_DEFAULTS[activeProvider] || 'openrouter/auto-beta';
 
       const response = await sendChatMessage(config, chatHistory, labContextRef.current, {
-        model: backendStatus?.online ? backendStatus.model || selectedModel : selectedModel,
-        provider: backendStatus?.online ? backendStatus.provider : config?.provider,
+        model: activeModel,
+        provider: activeProvider,
         onToken: (token: string) => {
           streamAccumulated += token;
           updateActiveMessages(prev =>

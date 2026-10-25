@@ -2,8 +2,8 @@
 // Supports: Google Gemini, OpenAI, Anthropic Claude
 // API keys are stored in localStorage — never leave the browser
 
-export type AIProvider = 'gemini' | 'openai' | 'anthropic';
-export type BackendProvider = AIProvider | 'openrouter';
+export type AIProvider = 'gemini' | 'openai' | 'anthropic' | 'openrouter';
+export type BackendProvider = AIProvider;
 
 export interface AIConfig {
   provider: AIProvider;
@@ -25,12 +25,21 @@ export interface LabContext {
 }
 
 export const PROVIDER_DEFAULTS: Record<AIProvider, string> = {
+  openrouter: 'openrouter/auto-beta',
   gemini: 'gemini-3.8-flash',
   openai: 'gpt-4o-mini',
   anthropic: 'claude-3-haiku-20240307',
 };
 
 export const POPULAR_MODELS: Record<AIProvider, { id: string; label: string; badge?: string }[]> = {
+  openrouter: [
+    { id: 'openrouter/auto-beta', label: 'Auto (Beta Router)', badge: 'Recommended' },
+    { id: 'openrouter/auto', label: 'Auto Standard', badge: 'Auto' },
+    { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash', badge: 'Fastest' },
+    { id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini', badge: 'Balanced' },
+    { id: 'anthropic/claude-3.5-haiku', label: 'Claude 3.5 Haiku', badge: 'Fast' },
+    { id: 'meta-llama/llama-3.3-70b-instruct', label: 'Llama 3.3 70B', badge: 'Open' },
+  ],
   gemini: [
     { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Active / Recommended)', badge: 'Fastest' },
     { id: 'gemini-flash-latest', label: 'Gemini Flash Latest', badge: 'Auto' },
