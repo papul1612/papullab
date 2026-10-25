@@ -240,7 +240,14 @@ async def chat_endpoint(payload: ChatRequest):
             reply_content = str(raw_content)
 
         # Determine current model string
-        model_name = payload.model or (settings.GEMINI_MODEL if settings.LLM_PROVIDER == "gemini" else settings.OPENAI_MODEL)
+        if payload.model:
+            model_name = payload.model
+        elif settings.LLM_PROVIDER == "openrouter":
+            model_name = settings.OPENROUTER_MODEL
+        elif settings.LLM_PROVIDER == "gemini":
+            model_name = settings.GEMINI_MODEL
+        else:
+            model_name = settings.OPENAI_MODEL
 
         return ChatResponse(
             reply=reply_content,
