@@ -1,0 +1,24 @@
+﻿# ─── JARVIS Backend — Python Dependencies ─────────────────────────────────────
+# Install with: pip install -r requirements.txt
+# Updated for Python 3.14 compatibility (numpy 2.x wheels available)
+
+# ── Web Server ─────────────────────────────────────────────────────────────────
+fastapi>=0.115.5           # High-performance async API framework
+uvicorn[standard]>=0.32.1  # ASGI server that runs FastAPI
+python-dotenv>=1.0.1       # Loads .env files into os.environ
+
+# ── LangChain Core ─────────────────────────────────────────────────────────────
+langchain>=0.3.13          # Core LLM orchestration framework
+langchain-core>=0.3.28     # Base abstractions (ChatModel, Tool, Runnable, etc.)
+langchain-community>=0.3.13 # Community integrations (numpy<2 constraint dropped in 0.3.13+)
+
+# ── LangGraph ──────────────────────────────────────────────────────────────────
+langgraph>=0.2.53          # Stateful multi-step agent graphs (the JARVIS brain)
+
+# ── LLM Providers (install all, use one via LLM_PROVIDER flag) ─────────────────
+langchain-google-genai>=2.0.4  # Google Gemini via LangChain
+langchain-openai>=0.2.7        # OpenAI + OpenRouter (same API, different base_url)
+
+# ── Utilities ──────────────────────────────────────────────────────────────────
+pydantic>=2.10.1           # Data validation (FastAPI uses this internally)
+httpx>=0.27.2              # Async HTTP client

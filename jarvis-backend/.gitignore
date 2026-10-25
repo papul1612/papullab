@@ -1,0 +1,28 @@
+﻿# ─── Jarvis Backend — Python Environment ───────────────────────────────────────
+
+# Virtual environment (never commit this)
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Environment variables (NEVER commit real keys)
+.env
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
