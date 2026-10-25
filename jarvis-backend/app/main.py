@@ -1,0 +1,320 @@
+import json
+import logging
+from typing import List, Optional
+from fastapi import FastAPI, HTTPException, status
+from fastapi.responses import StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
+import httpx
+from pydantic import BaseModel, Field
+from langchain_core.messages import HumanMessage, AIMessage, BaseMessage
+
+from app.config import settings, get_llm
+from app.graph.jarvis import jarvis_graph, build_system_prompt
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("jarvis-backend")
+
+app = FastAPI(
+    title="JARVIS AI Core — Papul Lab",
+    description="LangGraph & LangChain backend powering the Papul Lab FDE Operating System.",
+    version="1.0.0",
+)
+
+# Enable CORS for React frontend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.ALLOWED_ORIGINS if settings.ALLOWED_ORIGINS else ["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ── Schemas ───────────────────────────────────────────────────────────────────
+
+class MessageDTO(BaseModel):
+    role: str = Field(..., description="Role: 'user' or 'assistant'")
+    content: str = Field(..., description="Message text content")
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., description="The user's query or prompt")
+    history: List[MessageDTO] = Field(default=[], description="Previous conversation turn history")
+    user_name: Optional[str] = Field(default="Priyaranjan", description="User's display name")
+    lab_context: Optional[str] = Field(default=None, description="Formatted summary of projects/captures/OKRs")
+    mode: Optional[str] = Field(default="fde-advisor", description="Agent behavior mode")
+    provider: Optional[str] = Field(default=None, description="Dynamic LLM provider override")
+    model: Optional[str] = Field(default=None, description="Dynamic model name override")
+
+class ChatResponse(BaseModel):
+    reply: str
+    provider: str
+    model: str
+    status: str = "success"
+
+class CaptureDecisionRequest(BaseModel):
+    text: str = Field(..., description="The thought content to evaluate")
+
+class CaptureDecisionResponse(BaseModel):
+    category: str = Field(..., description="Classified category: idea, problem, observation, insight, thought")
+    confidence: float = Field(default=0.0, description="Calibrated confidence score (0.0 to 1.0)")
+    is_actionable: bool = Field(default=False, description="Whether thought can be executed as a task/project/experiment")
+    actionable_probability: float = Field(default=0.0, description="Noul probability (0.0 to 1.0)")
+    source: str = Field(default="jev", description="'jev' or 'heuristic_fallback'")
+    status: str = "success"
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+
+@app.get("/")
+def read_root():
+    return {
+        "system": "JARVIS AI Core",
+        "lab": "Papul Lab",
+        "status": "online",
+        "version": "1.0.0",
+    }
+
+@app.get("/health")
+def health_check():
+    """
+    FDE Practice: Observable health check exposing infrastructure readiness.
+    """
+    api_key_configured = False
+    active_model = ""
+
+    if settings.LLM_PROVIDER == "gemini":
+        api_key_configured = bool(settings.GEMINI_API_KEY and settings.GEMINI_API_KEY != "your_gemini_key_here")
+        active_model = settings.GEMINI_MODEL
+    elif settings.LLM_PROVIDER == "openai":
+        api_key_configured = bool(settings.OPENAI_API_KEY and settings.OPENAI_API_KEY != "your_openai_key_here")
+        active_model = settings.OPENAI_MODEL
+    elif settings.LLM_PROVIDER == "openrouter":
+        api_key_configured = bool(settings.OPENROUTER_API_KEY and settings.OPENROUTER_API_KEY != "your_openrouter_key_here")
+        active_model = settings.OPENROUTER_MODEL
+
+    return {
+        "status": "healthy",
+        "provider": settings.LLM_PROVIDER,
+        "model": active_model,
+        "api_key_configured": api_key_configured,
+        "graph_ready": jarvis_graph is not None,
+    }
+
+@app.post("/api/decisions/capture", response_model=CaptureDecisionResponse)
+async def capture_decision_endpoint(payload: CaptureDecisionRequest):
+    """
+    Evaluates a captured thought using TypeSafe JEV on OpenRouter.
+    Requests only:
+      1. Category (choice: idea, problem, observation, insight, thought)
+      2. Actionability (noul: is this actionable for product/engineering?)
+    Minimizes input token usage and provides sub-300ms discriminative decisions.
+    """
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Text cannot be empty")
+
+    if settings.OPENROUTER_API_KEY and settings.OPENROUTER_API_KEY != "your_openrouter_key_here":
+        try:
+            jev_payload = {
+                "model": "typesafe/jev-1.14",
+                "state": {"text": text},
+                "questions": {
+                    "category": {
+                        "type": "choice",
+                        "instructions": "Select the most accurate category for this entry in an innovation lab.",
+                        "criteria": {
+                            "idea": "A creative concept, product feature, or novel solution.",
+                            "problem": "A bug, friction point, user struggle, or technical limitation.",
+                            "observation": "An empirical finding, user data point, or real-world behavior.",
+                            "insight": "A deeper realization, conceptual synthesis, or strategic understanding.",
+                            "thought": "A general reflection, musing, or personal note."
+                        }
+                    },
+                    "is_actionable": {
+                        "type": "noul",
+                        "instructions": "Is this entry actionable for product engineering, design, or experimentation?",
+                        "criteria": {
+                            "true": "Describes a concrete action, problem to solve, feature to build, or hypothesis to test.",
+                            "false": "Passive reflection, idle thought, or observation without immediate actionability."
+                        }
+                    }
+                }
+            }
+
+            headers = {
+                "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
+                "Content-Type": "application/json"
+            }
+
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                res = await client.post("https://openrouter.ai/api/alpha/decisions", json=jev_payload, headers=headers)
+                if res.status_code == 200:
+                    data = res.json()
+                    answers = data.get("answers", {})
+
+                    cat_answer = answers.get("category", {})
+                    chosen_cat = cat_answer.get("choice", "thought")
+                    confidence = float(cat_answer.get("confidence", 0.0))
+
+                    act_answer = answers.get("is_actionable", {})
+                    noul_prob = float(act_answer.get("noul", 0.0))
+                    is_actionable = noul_prob >= 0.5
+
+                    valid_categories = {"idea", "problem", "observation", "insight", "thought"}
+                    final_cat = chosen_cat if chosen_cat in valid_categories else "thought"
+
+                    return CaptureDecisionResponse(
+                        category=final_cat,
+                        confidence=confidence,
+                        is_actionable=is_actionable,
+                        actionable_probability=noul_prob,
+                        source="jev",
+                        status="success"
+                    )
+                else:
+                    logger.warning(f"JEV API returned status {res.status_code}: {res.text}")
+        except Exception as exc:
+            logger.error(f"Error calling JEV Decisions API: {exc}", exc_info=True)
+
+    # Resilient fallback if JEV is unreachable or unconfigured
+    lower = text.lower()
+    cat = "thought"
+    if any(k in lower for k in ["what if", "could we", "idea", "feature", "build", "create"]):
+        cat = "idea"
+    elif any(k in lower for k in ["problem", "issue", "broken", "bug", "error", "fail", "abandon"]):
+        cat = "problem"
+    elif any(k in lower for k in ["noticed", "observed", "users", "metric", "test shows"]):
+        cat = "observation"
+    elif any(k in lower for k in ["realized", "pattern", "means", "insight", "implies"]):
+        cat = "insight"
+
+    is_act = cat in ["idea", "problem"]
+    return CaptureDecisionResponse(
+        category=cat,
+        confidence=0.5,
+        is_actionable=is_act,
+        actionable_probability=0.75 if is_act else 0.15,
+        source="heuristic_fallback",
+        status="success"
+    )
+
+@app.post("/api/chat", response_model=ChatResponse)
+async def chat_endpoint(payload: ChatRequest):
+    """
+    Primary chat endpoint invoked by the React frontend.
+    Passes conversation state to LangGraph agent.
+    """
+    try:
+        # Convert incoming conversation history into LangChain message objects
+        langchain_messages: List[BaseMessage] = []
+        for item in payload.history:
+            if item.role == "user":
+                langchain_messages.append(HumanMessage(content=item.content))
+            elif item.role == "assistant":
+                langchain_messages.append(AIMessage(content=item.content))
+        
+        # Append the new user prompt
+        langchain_messages.append(HumanMessage(content=payload.message))
+
+        # Initial state for LangGraph
+        initial_state = {
+            "messages": langchain_messages,
+            "user_name": payload.user_name or "Priyaranjan",
+            "lab_context": payload.lab_context,
+            "mode": payload.mode or "fde-advisor",
+            "provider": payload.provider,
+            "model": payload.model,
+        }
+
+        # Execute the LangGraph workflow
+        final_state = await jarvis_graph.ainvoke(initial_state)
+
+        # The last message in the graph's state is JARVIS's final response
+        last_message = final_state["messages"][-1]
+        raw_content = last_message.content if hasattr(last_message, "content") else str(last_message)
+        if isinstance(raw_content, list):
+            reply_content = "".join(
+                part.get("text", "") if isinstance(part, dict) else str(part)
+                for part in raw_content
+            )
+        else:
+            reply_content = str(raw_content)
+
+        # Determine current model string
+        model_name = payload.model or (settings.GEMINI_MODEL if settings.LLM_PROVIDER == "gemini" else settings.OPENAI_MODEL)
+
+        return ChatResponse(
+            reply=reply_content,
+            provider=payload.provider or settings.LLM_PROVIDER,
+            model=model_name,
+            status="success",
+        )
+
+    except ValueError as val_err:
+        logger.warning(f"Configuration or validation error: {val_err}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(val_err),
+        )
+    except Exception as exc:
+        logger.error(f"Error during agent invocation: {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"JARVIS Agent execution failed: {str(exc)}",
+        )
+
+@app.post("/api/chat/stream")
+async def chat_stream_endpoint(payload: ChatRequest):
+    """
+    Streaming chat endpoint using Server-Sent Events (SSE).
+    FDE Concept: Token streaming drops TTFT from ~15s to under 1s.
+    """
+    async def event_generator():
+        try:
+            langchain_messages: List[BaseMessage] = []
+            for item in payload.history:
+                if item.role == "user":
+                    langchain_messages.append(HumanMessage(content=item.content))
+                elif item.role == "assistant":
+                    langchain_messages.append(AIMessage(content=item.content))
+            langchain_messages.append(HumanMessage(content=payload.message))
+
+            state = {
+                "messages": langchain_messages,
+                "user_name": payload.user_name or "Priyaranjan",
+                "lab_context": payload.lab_context,
+                "mode": payload.mode or "fde-advisor",
+                "provider": payload.provider,
+                "model": payload.model,
+            }
+
+            system_msg = build_system_prompt(state)
+            conversation = [system_msg] + langchain_messages
+
+            llm = get_llm(provider=payload.provider, model=payload.model)
+            async for chunk in llm.astream(conversation):
+                raw = chunk.content
+                if isinstance(raw, list):
+                    text = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in raw)
+                else:
+                    text = str(raw)
+                if text:
+                    yield f"data: {json.dumps({'token': text})}\n\n"
+
+            yield "data: [DONE]\n\n"
+
+        except Exception as exc:
+            logger.error(f"Error during streaming: {exc}", exc_info=True)
+            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("app.main:app", host=settings.HOST, port=settings.PORT, reload=True)
