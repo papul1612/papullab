@@ -27,7 +27,7 @@ class Settings:
     PORT: int = int(os.getenv("PORT", "8000"))
     
     # CORS
-    raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000,http://localhost:8080")
+    raw_origins = os.getenv("ALLOWED_ORIGINS", "*")
     ALLOWED_ORIGINS: list[str] = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
 
 settings = Settings()

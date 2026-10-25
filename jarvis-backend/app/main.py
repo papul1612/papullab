@@ -20,10 +20,11 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Enable CORS for React frontend
+# Enable CORS for React frontend (supports localhost, any *.vercel.app, and custom domains)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS if settings.ALLOWED_ORIGINS else ["*"],
+    allow_origins=settings.ALLOWED_ORIGINS if "*" in settings.ALLOWED_ORIGINS else settings.ALLOWED_ORIGINS + ["https://mylabos.vercel.app"],
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
