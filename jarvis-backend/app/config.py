@@ -8,7 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 class Settings:
-    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini").lower().strip()
+    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "openrouter").lower().strip()
 
     # Google Gemini
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
