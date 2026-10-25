@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Brain, Send, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2, Search, X, PenLine } from 'lucide-react';
+import { Brain, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2, Search, X, PenLine, Zap } from 'lucide-react';
 import { categorizeThought, type MindEntry } from '@/lib/mockData';
 import { db } from '@/lib/db';
+import { evaluateCaptureWithJev } from '@/lib/jev';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EditDialog from '@/components/EditDialog';
 import { PageWrapper, PageItem } from '@/components/PageWrapper';
@@ -18,6 +19,7 @@ const categoryConfig: Record<string, { color: string; bg: string; border: string
 const MindCapture = () => {
   const [entries, setEntries] = useState<MindEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDeciding, setIsDeciding] = useState(false);
   const [input, setInput] = useState('');
   const [filter, setFilter] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -33,9 +35,13 @@ const MindCapture = () => {
           setEntries(stored.map(c => ({
             id: c.id,
             content: c.content,
-            category: c.type as MindEntry['category'],
+            category: (c.type as MindEntry['category']) || 'thought',
             createdAt: new Date(c.createdAt),
-            tags: c.tags,
+            tags: c.tags || [],
+            isActionable: c.isActionable,
+            actionableProbability: c.actionableProbability,
+            confidence: c.confidence,
+            decisionSource: c.decisionSource,
           })));
         }
       } catch (err) {
@@ -49,27 +55,45 @@ const MindCapture = () => {
   }, []);
 
   const handleCapture = async () => {
-    if (!input.trim()) return;
-    const newEntry: MindEntry = { 
-      id: `m${Date.now()}`, 
-      content: input, 
-      category: categorizeThought(input), 
-      createdAt: new Date(), 
-      tags: [] 
-    };
+    if (!input.trim() || isDeciding) return;
+    const currentText = input.trim();
+    setIsDeciding(true);
+
     try {
+      // Minimal tokens: requests only category (choice) and actionability (noul)
+      const decision = await evaluateCaptureWithJev(currentText);
+
+      const newEntry: MindEntry = { 
+        id: `m${Date.now()}`, 
+        content: currentText, 
+        category: decision.category, 
+        createdAt: new Date(), 
+        tags: [],
+        isActionable: decision.is_actionable,
+        actionableProbability: decision.actionable_probability,
+        confidence: decision.confidence,
+        decisionSource: decision.source,
+      };
+
       await db.put('captures', {
         id: newEntry.id,
         content: newEntry.content,
-        type: newEntry.category as 'note' | 'link' | 'image' | 'thought',
+        type: newEntry.category,
         tags: newEntry.tags,
         createdAt: newEntry.createdAt.getTime(),
         updatedAt: newEntry.createdAt.getTime(),
+        isActionable: newEntry.isActionable,
+        actionableProbability: newEntry.actionableProbability,
+        confidence: newEntry.confidence,
+        decisionSource: newEntry.decisionSource,
       });
+
       setEntries([newEntry, ...entries]);
       setInput('');
     } catch (err) {
       console.error('Failed to save capture:', err);
+    } finally {
+      setIsDeciding(false);
     }
   };
 
@@ -94,10 +118,14 @@ const MindCapture = () => {
       await db.put('captures', {
         id: updatedEntry.id,
         content: updatedEntry.content,
-        type: updatedEntry.category as 'note' | 'link' | 'image' | 'thought',
+        type: updatedEntry.category,
         tags: updatedEntry.tags,
         createdAt: updatedEntry.createdAt.getTime(),
         updatedAt: Date.now(),
+        isActionable: updatedEntry.isActionable,
+        actionableProbability: updatedEntry.actionableProbability,
+        confidence: updatedEntry.confidence,
+        decisionSource: updatedEntry.decisionSource,
       });
       setEntries(entries.map((e) => e.id === editTarget.id ? updatedEntry : e));
     } catch (err) {
@@ -108,9 +136,13 @@ const MindCapture = () => {
 
   const categories = ['idea', 'thought', 'observation', 'insight', 'problem'];
 
-  // Apply category filter then search
+  // Apply category filter (or actionable filter) then search
   const filtered = entries
-    .filter(e => !filter || e.category === filter)
+    .filter(e => {
+      if (!filter) return true;
+      if (filter === 'actionable') return e.isActionable;
+      return e.category === filter;
+    })
     .filter(e => !search.trim() || e.content.toLowerCase().includes(search.toLowerCase()));
 
   if (isLoading) {
@@ -128,7 +160,7 @@ const MindCapture = () => {
     <PageWrapper className="max-w-4xl mx-auto">
       <PageItem className="mb-8">
         <h1 className="text-3xl font-bold text-foreground">Mind <span className="neon-text">Capture</span></h1>
-        <p className="text-muted-foreground mt-1">Capture your thoughts. The system will organize them.</p>
+        <p className="text-muted-foreground mt-1">Capture your thoughts. JEV AI classifies category &amp; actionability with sub-300ms decisions.</p>
       </PageItem>
 
       <PageItem className="glass-panel-strong p-6 mb-8 neon-glow">
@@ -136,22 +168,50 @@ const MindCapture = () => {
           <Brain className="w-4 h-4 text-primary" />
           <span className="text-sm font-medium text-foreground">What's on your mind?</span>
         </div>
-        <textarea value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
           placeholder="Ideas, problems, observations, random thoughts..."
           className="w-full bg-muted/20 border border-glass-border rounded-lg p-4 text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:border-primary/50 transition-colors text-sm"
-          rows={3} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCapture(); } }} />
+          rows={3}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              handleCapture();
+            }
+          }}
+        />
         <div className="flex items-center justify-between mt-3">
           <div className="flex items-center gap-2">
             {input && (
-              <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                className={`text-xs px-2 py-1 rounded-full ${categoryConfig[categorizeThought(input)].bg} ${categoryConfig[categorizeThought(input)].color} border ${categoryConfig[categorizeThought(input)].border}`}>
-                <Sparkles className="w-3 h-3 inline mr-1" />{categorizeThought(input)}
+              <motion.span
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className={`text-xs px-2.5 py-1 rounded-full ${categoryConfig[categorizeThought(input)].bg} ${categoryConfig[categorizeThought(input)].color} border ${categoryConfig[categorizeThought(input)].border}`}
+              >
+                <Sparkles className="w-3 h-3 inline mr-1" />
+                {categorizeThought(input)} preview
               </motion.span>
             )}
           </div>
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={handleCapture}
-            className="flex items-center gap-2 px-5 py-2.5 bg-primary/15 border border-primary/30 rounded-lg text-primary text-sm font-medium hover:bg-primary/25 transition-colors">
-            <PenLine className="w-4 h-4" /> Capture Thought
+          <motion.button
+            whileHover={{ scale: isDeciding ? 1 : 1.05 }}
+            whileTap={{ scale: isDeciding ? 1 : 0.95 }}
+            onClick={handleCapture}
+            disabled={isDeciding || !input.trim()}
+            className="flex items-center gap-2 px-5 py-2.5 bg-primary/15 border border-primary/30 rounded-lg text-primary text-sm font-medium hover:bg-primary/25 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            {isDeciding ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                <span>JEV Deciding...</span>
+              </>
+            ) : (
+              <>
+                <PenLine className="w-4 h-4" />
+                <span>Capture Thought</span>
+              </>
+            )}
           </motion.button>
         </div>
       </PageItem>
@@ -174,16 +234,31 @@ const MindCapture = () => {
       </PageItem>
 
       <PageItem className="flex gap-2 mb-6 flex-wrap">
-        <motion.button whileTap={{ scale: 0.95 }} onClick={() => setFilter(null)}
-          className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${!filter ? 'bg-primary/15 text-primary border-primary/30' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}>
+        <motion.button
+          whileTap={{ scale: 0.95 }}
+          onClick={() => setFilter(null)}
+          className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${!filter ? 'bg-primary/15 text-primary border-primary/30' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}
+        >
           All ({entries.length})
         </motion.button>
         {categories.map((cat) => (
-          <motion.button key={cat} whileTap={{ scale: 0.95 }} onClick={() => setFilter(filter === cat ? null : cat)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${filter === cat ? `${categoryConfig[cat].bg} ${categoryConfig[cat].color} ${categoryConfig[cat].border}` : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}>
+          <motion.button
+            key={cat}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setFilter(filter === cat ? null : cat)}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${filter === cat ? `${categoryConfig[cat].bg} ${categoryConfig[cat].color} ${categoryConfig[cat].border}` : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}
+          >
             {cat} ({entries.filter((e) => e.category === cat).length})
           </motion.button>
         ))}
+        <motion.button
+          whileTap={{ scale: 0.95 }}
+          onClick={() => setFilter(filter === 'actionable' ? null : 'actionable')}
+          className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border flex items-center gap-1.5 ${filter === 'actionable' ? 'bg-neon-cyan/20 text-neon-cyan border-neon-cyan/50 shadow-[0_0_12px_rgba(0,255,255,0.2)]' : 'bg-muted/20 text-muted-foreground border-glass-border hover:text-foreground'}`}
+        >
+          <Zap className="w-3 h-3 text-neon-cyan" />
+          Actionable ({entries.filter(e => e.isActionable).length})
+        </motion.button>
       </PageItem>
 
       {/* Search result count */}
@@ -196,19 +271,54 @@ const MindCapture = () => {
       <PageItem className="space-y-3">
         <AnimatePresence>
           {filtered.map((entry, i) => (
-            <motion.div key={entry.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, x: -20 }} transition={{ delay: i * 0.03 }} className="glass-panel p-4 hover-lift group">
+            <motion.div
+              key={entry.id}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, x: -20 }}
+              transition={{ delay: i * 0.03 }}
+              className="glass-panel p-4 hover-lift group"
+            >
               <div className="flex items-start gap-3">
                 <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${categoryConfig[entry.category].bg} border ${categoryConfig[entry.category].border}`}>
                   <Lightbulb className={`w-4 h-4 ${categoryConfig[entry.category].color}`} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-foreground">{entry.content}</p>
-                  <div className="flex items-center gap-3 mt-2">
-                    <span className={`text-xs ${categoryConfig[entry.category].color}`}>{entry.category}</span>
-                    <span className="text-xs text-muted-foreground">{entry.createdAt.toLocaleDateString()}</span>
+                  <div className="flex items-center flex-wrap gap-2.5 mt-2.5">
+                    <span className={`text-xs px-2 py-0.5 rounded-full ${categoryConfig[entry.category].bg} ${categoryConfig[entry.category].color} border ${categoryConfig[entry.category].border}`}>
+                      {entry.category}
+                    </span>
+
+                    {/* JEV Noul (is_actionable) decision badge */}
+                    {entry.isActionable !== undefined && (
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full border flex items-center gap-1 font-mono ${
+                        entry.isActionable
+                          ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/30'
+                          : 'bg-muted/30 text-muted-foreground border-glass-border'
+                      }`}>
+                        <Zap className="w-2.5 h-2.5" />
+                        {entry.isActionable
+                          ? `Actionable ${Math.round((entry.actionableProbability ?? 0.8) * 100)}%`
+                          : 'Thought'}
+                      </span>
+                    )}
+
+                    {/* JEV AI decision source chip */}
+                    {entry.decisionSource === 'jev' && (
+                      <span
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 font-mono tracking-wider"
+                        title={`JEV AI decision (Confidence: ${Math.round((entry.confidence ?? 0.8) * 100)}%)`}
+                      >
+                        JEV
+                      </span>
+                    )}
+
+                    <span className="text-xs text-muted-foreground ml-auto">{entry.createdAt.toLocaleDateString()}</span>
                     {entry.tags.map((tag) => (
-                      <span key={tag} className="text-xs text-muted-foreground flex items-center gap-0.5"><Tag className="w-2.5 h-2.5" /> {tag}</span>
+                      <span key={tag} className="text-xs text-muted-foreground flex items-center gap-0.5">
+                        <Tag className="w-2.5 h-2.5" /> {tag}
+                      </span>
                     ))}
                   </div>
                 </div>

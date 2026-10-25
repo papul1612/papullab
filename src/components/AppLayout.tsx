@@ -5,6 +5,7 @@ import Sidebar from './Sidebar';
 import ParticleBackground from './ParticleBackground';
 import MindCaptureButton from './MindCaptureButton';
 import ModeControls from './ModeControls';
+import JarvisAI from './JarvisAI';
 import { useAppMode } from '@/hooks/useAppMode';
 
 const thinkingRoutes = ['/canvas', '/capture'];
@@ -40,6 +41,7 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
         </motion.div>
       </main>
       {!isCanvasRoute && <MindCaptureButton />}
+      <JarvisAI />
     </div>
   );
 };

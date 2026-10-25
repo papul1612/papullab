@@ -75,10 +75,14 @@ export interface ProjectDB {
 export interface CaptureDB {
   id: string;
   content: string;
-  type: 'note' | 'link' | 'image' | 'thought';
+  type: string;
   tags: string[];
   createdAt: number;
   updatedAt: number;
+  isActionable?: boolean;
+  actionableProbability?: number;
+  confidence?: number;
+  decisionSource?: 'jev' | 'heuristic_fallback';
 }
 
 export interface ExperimentDB {
