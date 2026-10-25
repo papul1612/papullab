@@ -5,6 +5,10 @@ export interface MindEntry {
   createdAt: Date;
   linkedProjectId?: string;
   tags: string[];
+  isActionable?: boolean;
+  actionableProbability?: number;
+  confidence?: number;
+  decisionSource?: 'jev' | 'heuristic_fallback';
 }
 
 export interface ProjectGoal {
