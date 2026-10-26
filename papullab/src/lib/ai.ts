@@ -106,19 +106,23 @@ export async function sendChatMessageToBackend(
   labContext: LabContext,
   mode: string = 'fde-advisor',
   model?: string,
-  provider?: string
+  provider?: string,
+  signal?: AbortSignal,
+  templates?: string[]
 ): Promise<string> {
   const labContextSummary = formatLabContext(labContext);
 
   const res = await fetch(`${BACKEND_URL}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal,
     body: JSON.stringify({
       message,
       history: history.map(h => ({ role: h.role, content: h.content })),
       user_name: 'Priyaranjan',
       lab_context: labContextSummary,
-      mode,
+      mode: templates && templates.length > 0 ? undefined : mode,
+      templates: templates && templates.length > 0 ? templates : undefined,
       model,
       provider,
     }),
@@ -145,7 +149,10 @@ export async function sendChatMessageStreamToBackend(
     model?: string;
     provider?: string;
     mode?: string;
+    templates?: string[];
+    signal?: AbortSignal;
     onToken: (token: string) => void;
+    onRouting?: (routing: any) => void;
   }
 ): Promise<string> {
   const labContextSummary = formatLabContext(labContext);
@@ -153,12 +160,14 @@ export async function sendChatMessageStreamToBackend(
   const res = await fetch(`${BACKEND_URL}/api/chat/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: options.signal,
     body: JSON.stringify({
       message,
       history: history.map(h => ({ role: h.role, content: h.content })),
       user_name: 'Priyaranjan',
       lab_context: labContextSummary,
-      mode: options.mode || 'fde-advisor',
+      mode: options.templates && options.templates.length > 0 ? undefined : (options.mode || 'fde-advisor'),
+      templates: options.templates && options.templates.length > 0 ? options.templates : undefined,
       provider: options.provider,
       model: options.model,
     }),
@@ -200,6 +209,9 @@ export async function sendChatMessageStreamToBackend(
         if (parsed.error) {
           throw new Error(parsed.error);
         }
+        if (parsed.routing && options.onRouting) {
+          options.onRouting(parsed.routing);
+        }
         if (parsed.token) {
           accumulated += parsed.token;
           options.onToken(parsed.token);
@@ -217,18 +229,27 @@ export async function sendChatMessageStreamToBackend(
 
 // ─── Main Chat Function (Backend-Only) ─────────────────────────────────────────
 
+export interface RoutingMetadata {
+  source?: string;
+  templates?: string[];
+  jev_invoked?: boolean;
+}
+
 export interface ChatSendOptions {
   model?: string;
   provider?: string;
   mode?: string;
+  templates?: string[];
+  signal?: AbortSignal;
   onToken?: (token: string) => void;
+  onRouting?: (routing: RoutingMetadata) => void;
 }
 
 export async function sendChatMessage(
   messages: ChatMessage[],
   labContext: LabContext,
   options: ChatSendOptions = {}
-): Promise<{ text: string; source: 'backend' }> {
+): Promise<{ text: string; source: 'backend'; routing?: RoutingMetadata }> {
   const health = await checkBackendHealth();
   if (!health.online) {
     throw new Error(
@@ -239,25 +260,35 @@ export async function sendChatMessage(
   const userMessage = messages[messages.length - 1]?.content || '';
   const history = messages.slice(0, -1);
 
+  let capturedRouting: RoutingMetadata | undefined;
+
   if (options.onToken) {
     const streamed = await sendChatMessageStreamToBackend(userMessage, history, labContext, {
       model: options.model,
       provider: options.provider,
       mode: options.mode,
+      templates: options.templates,
+      signal: options.signal,
       onToken: options.onToken,
+      onRouting: (r) => {
+        capturedRouting = r;
+        if (options.onRouting) options.onRouting(r);
+      },
     });
-    return { text: streamed, source: 'backend' };
+    return { text: streamed, source: 'backend', routing: capturedRouting };
   }
 
-  const reply = await sendChatMessageToBackend(
+  const res = await sendChatMessageToBackend(
     userMessage,
     history,
     labContext,
     options.mode || 'fde-advisor',
     options.model,
-    options.provider
+    options.provider,
+    options.signal,
+    options.templates
   );
-  return { text: reply, source: 'backend' };
+  return { text: res, source: 'backend' };
 }
 
 // ─── Suggested Prompts ─────────────────────────────────────────────────────────

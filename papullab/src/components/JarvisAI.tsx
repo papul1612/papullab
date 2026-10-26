@@ -6,6 +6,7 @@ import {
   Send,
   Sparkles,
   ChevronDown,
+  ChevronRight,
   Trash2,
   Copy,
   Check,
@@ -14,6 +15,11 @@ import {
   MessageSquare,
   Cpu,
   Layers,
+  Square,
+  SlidersHorizontal,
+  Flame,
+  Shield,
+  Atom,
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import {
@@ -23,6 +29,53 @@ import {
   type ChatMessage,
   type BackendHealth,
 } from '@/lib/ai';
+
+// ─── Futuristic Cybernetic Brain / Neural Synapse Icon ───────────────────────────
+
+function FuturisticBotIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      className={`${className} flex-shrink-0 drop-shadow-[0_0_8px_rgba(0,243,255,0.75)]`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {/* Central High-Dimensional Neural Core Node */}
+      <circle cx="12" cy="12" r="2.2" fill="#ffffff" stroke="#00f3ff" strokeWidth="1.4" />
+      <circle cx="12" cy="12" r="4.2" stroke="#00f3ff" strokeOpacity="0.4" strokeWidth="0.8" strokeDasharray="1.5 1.5" />
+
+      {/* Primary Neural Synaptic Pathways (Dendrites & Axons) */}
+      <path d="M12 9.8V4" stroke="#00f3ff" strokeWidth="1.5" />
+      <path d="M12 14.2V20" stroke="#00f3ff" strokeWidth="1.5" />
+      <path d="M9.8 12H4" stroke="#00f3ff" strokeWidth="1.5" />
+      <path d="M14.2 12H20" stroke="#00f3ff" strokeWidth="1.5" />
+
+      {/* Diagonal Synaptic Interlinks */}
+      <path d="M10.4 10.4L6 6" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.8" />
+      <path d="M13.6 10.4L18 6" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.8" />
+      <path d="M10.4 13.6L6 18" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.8" />
+      <path d="M13.6 13.6L18 18" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.8" />
+
+      {/* Peripheral Brain Hemisphere Curvature Interlinks */}
+      <path d="M6 6C8.5 3.5 15.5 3.5 18 6" stroke="#00f3ff" strokeWidth="1" strokeOpacity="0.6" />
+      <path d="M6 18C8.5 20.5 15.5 20.5 18 18" stroke="#00f3ff" strokeWidth="1" strokeOpacity="0.6" />
+      <path d="M4 12C3.8 8.5 4.8 6.5 6 6" stroke="#00f3ff" strokeWidth="1" strokeOpacity="0.6" />
+      <path d="M20 12C20.2 8.5 19.2 6.5 18 6" stroke="#00f3ff" strokeWidth="1" strokeOpacity="0.6" />
+
+      {/* Synaptic Junction Nodes */}
+      <circle cx="12" cy="4" r="1.3" fill="#00f3ff" />
+      <circle cx="12" cy="20" r="1.3" fill="#00f3ff" />
+      <circle cx="4" cy="12" r="1.3" fill="#00f3ff" />
+      <circle cx="20" cy="12" r="1.3" fill="#00f3ff" />
+      <circle cx="6" cy="6" r="1.2" fill="#38bdf8" />
+      <circle cx="18" cy="6" r="1.2" fill="#38bdf8" />
+      <circle cx="6" cy="18" r="1.2" fill="#38bdf8" />
+      <circle cx="18" cy="18" r="1.2" fill="#38bdf8" />
+    </svg>
+  );
+}
 
 // ─── Simple Markdown Renderer ──────────────────────────────────────────────────
 
@@ -54,6 +107,46 @@ function renderMarkdown(text: string): string {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+export type RoutingMode =
+  | 'auto'
+  | 'fde_advisor'
+  | 'engineering'
+  | 'debugging'
+  | 'architecture'
+  | 'agent_design'
+  | 'product_strategy'
+  | 'research'
+  | 'explicit_templates';
+
+export interface CanonicalTemplateOption {
+  id: string;
+  name: string;
+  desc: string;
+  required?: boolean;
+}
+
+export const CANONICAL_TEMPLATES: CanonicalTemplateOption[] = [
+  { id: 'core', name: 'CORE IDENTITY', desc: 'Foundational persona & epistemic rigor', required: true },
+  { id: 'engineering', name: 'ENGINEERING', desc: 'Code generation & maintainability' },
+  { id: 'debugging', name: 'DEBUGGING', desc: 'Defect tracing & verified root cause' },
+  { id: 'architecture', name: 'ARCHITECTURE', desc: 'System boundaries, data flow & scale' },
+  { id: 'agent_design', name: 'AGENT DESIGN', desc: 'AI agent topologies, tools & RAG workflows' },
+  { id: 'fde_advisor', name: 'FDE ADVISOR', desc: 'Operational problem-solving & field delivery' },
+  { id: 'product_strategy', name: 'PRODUCT STRATEGY', desc: 'Problem definition & hypothesis validation' },
+  { id: 'research', name: 'RESEARCH', desc: 'Evidence synthesis & zero-fabrication inquiry' },
+];
+
+export const ROUTING_MODES: { id: RoutingMode; label: string; icon: string; desc: string }[] = [
+  { id: 'auto', label: 'Auto (JEV Routing)', icon: '⚡', desc: 'TypeSafe JEV analyzes prompt & selects domain' },
+  { id: 'fde_advisor', label: 'FDE Advisor', icon: '🎯', desc: 'Operational problem-solving & field delivery' },
+  { id: 'engineering', label: 'Engineering', icon: '💻', desc: 'Implementation, refactoring & conventions' },
+  { id: 'debugging', label: 'Debugging', icon: '🐛', desc: 'Defect investigation & minimal verified fixes' },
+  { id: 'architecture', label: 'Architecture', icon: '🏛️', desc: 'System boundaries, data flow & scale' },
+  { id: 'agent_design', label: 'Agent Design', icon: '🤖', desc: 'AI agent topologies, tools & RAG workflows' },
+  { id: 'product_strategy', label: 'Product Strategy', icon: '📈', desc: 'Problem definition & hypothesis validation' },
+  { id: 'research', label: 'Research', icon: '🔬', desc: 'Evidence synthesis & zero-fabrication inquiry' },
+];
+
 interface UIMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -61,6 +154,11 @@ interface UIMessage {
   timestamp: number;
   isStreaming?: boolean;
   isError?: boolean;
+  routing?: {
+    source?: string;
+    templates?: string[];
+    jev_invoked?: boolean;
+  };
 }
 
 interface ChatSession {
@@ -77,6 +175,47 @@ interface ChatSession {
 const JarvisAI = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
+  const [showStackDrawer, setShowStackDrawer] = useState(false);
+
+  // Routing Mode & Explicit Template Stack State
+  const [routingMode, setRoutingMode] = useState<RoutingMode>(() => {
+    return (localStorage.getItem('jarvis-routing-mode') as RoutingMode) || 'auto';
+  });
+  const [showRoutingMenu, setShowRoutingMenu] = useState(false);
+  const [explicitTemplates, setExplicitTemplates] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('jarvis-explicit-templates');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch { }
+    return ['core', 'engineering'];
+  });
+
+  const toggleStackDrawer = useCallback(() => {
+    setShowStackDrawer(prev => !prev);
+    setShowSessionsDrawer(false);
+    setShowRoutingMenu(false);
+  }, []);
+
+  const toggleSessionsDrawer = useCallback(() => {
+    setShowSessionsDrawer(prev => !prev);
+    setShowStackDrawer(false);
+    setShowRoutingMenu(false);
+  }, []);
+
+  const getThemeBorderClass = useCallback(() => {
+    return 'border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.15)]';
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('jarvis-routing-mode', routingMode);
+  }, [routingMode]);
+
+  useEffect(() => {
+    localStorage.setItem('jarvis-explicit-templates', JSON.stringify(explicitTemplates));
+  }, [explicitTemplates]);
 
   // Chat Sessions state
   const [sessions, setSessions] = useState<ChatSession[]>(() => {
@@ -86,7 +225,7 @@ const JarvisAI = () => {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch {}
+    } catch { }
     return [
       {
         id: 'session-default',
@@ -102,7 +241,7 @@ const JarvisAI = () => {
     try {
       const lastActive = localStorage.getItem('jarvis-active-session-id');
       if (lastActive) return lastActive;
-    } catch {}
+    } catch { }
     return 'session-default';
   });
 
@@ -115,6 +254,7 @@ const JarvisAI = () => {
   const labContextRef = useRef<any>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Active session and its messages
   const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0];
@@ -273,6 +413,9 @@ const JarvisAI = () => {
     setInput('');
     setIsLoading(true);
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     let streamAccumulated = '';
 
     try {
@@ -281,44 +424,85 @@ const JarvisAI = () => {
         .map(m => ({ role: m.role, content: m.content }));
       chatHistory.push({ role: 'user', content: messageText });
 
-      const response = await sendChatMessage(chatHistory, labContextRef.current, {
+      let capturedRouting: any = null;
+
+      const sendOptions: any = {
         model: backendStatus?.model,
         provider: backendStatus?.provider,
+        signal: controller.signal,
+        onRouting: (routingInfo: any) => {
+          capturedRouting = routingInfo;
+          updateActiveMessages(prev =>
+            prev.map(m =>
+              m.id === assistantId
+                ? { ...m, routing: routingInfo }
+                : m
+            )
+          );
+        },
         onToken: (token: string) => {
           streamAccumulated += token;
           updateActiveMessages(prev =>
             prev.map(m =>
               m.id === assistantId
-                ? { ...m, content: streamAccumulated, isStreaming: false }
+                ? { ...m, content: streamAccumulated, isStreaming: false, routing: capturedRouting || m.routing }
                 : m
             )
           );
         },
-      });
+      };
+
+      if (routingMode === 'explicit_templates') {
+        sendOptions.templates = explicitTemplates;
+      } else if (routingMode === 'auto') {
+        sendOptions.mode = 'auto'; // Priority 3: Automatic JEV routing
+      } else {
+        sendOptions.mode = routingMode; // Priority 2: Explicit mode
+      }
+
+      const response = await sendChatMessage(chatHistory, labContextRef.current, sendOptions);
 
       // Ensure final content matches what came back
       updateActiveMessages(prev =>
         prev.map(m =>
           m.id === assistantId
-            ? { ...m, content: response.text || streamAccumulated, isStreaming: false }
+            ? { ...m, content: response.text || streamAccumulated, isStreaming: false, routing: capturedRouting || response.routing || m.routing }
             : m
         )
       );
     } catch (err: any) {
-      updateActiveMessages(prev =>
-        prev.map(m =>
-          m.id === assistantId
-            ? { ...m, content: `**Error:** ${err.message}`, isStreaming: false, isError: true }
-            : m
-        )
-      );
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        updateActiveMessages(prev =>
+          prev.map(m =>
+            m.id === assistantId
+              ? { ...m, content: streamAccumulated ? `${streamAccumulated}\n\n*[Response cancelled]*` : '*[Request cancelled]*', isStreaming: false }
+              : m
+          )
+        );
+      } else {
+        updateActiveMessages(prev =>
+          prev.map(m =>
+            m.id === assistantId
+              ? { ...m, content: `**Error:** ${err.message}`, isStreaming: false, isError: true }
+              : m
+          )
+        );
+      }
     } finally {
       setIsLoading(false);
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleCancel = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
     }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // Shift + Enter sends the message; normal Enter creates a newline
+    if (e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
@@ -388,10 +572,10 @@ const JarvisAI = () => {
               {/* Header */}
               <div className="flex items-center gap-3 px-4 py-3 border-b border-neon-cyan/15 flex-shrink-0">
                 <div className="relative">
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-neon-cyan/20 to-neon-purple/20 border border-neon-cyan/30 flex items-center justify-center">
-                    <Bot className="w-4 h-4 text-neon-cyan" />
+                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-neon-cyan/25 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center shadow-[0_0_12px_rgba(0,243,255,0.25)]">
+                    <FuturisticBotIcon className="w-4 h-4 text-neon-cyan" />
                   </div>
-                  <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-background ${backendStatus?.online ? 'bg-neon-green' : 'bg-red-500'}`} />
+                  <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-background ${backendStatus?.online ? 'bg-neon-green shadow-[0_0_6px_rgba(34,197,94,0.6)]' : 'bg-red-500'}`} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -410,16 +594,176 @@ const JarvisAI = () => {
                       </span>
                     )}
 
-                    {/* Active Model Badge (read-only, from backend) */}
+                    {/* Active Model Badge (Iron Man Hot-Rod Red & Gold Armor Spec) */}
                     {backendStatus?.online && backendStatus.model && (
                       <span
-                        className="text-[9px] tech-readout text-neon-purple bg-neon-purple/10 border border-neon-purple/30 px-1.5 py-0.5 rounded flex items-center gap-0.5"
-                        title="Model configured in backend .env"
+                        className="text-[9px] tech-readout text-red-400 bg-red-950/40 border border-red-500/50 shadow-[0_0_8px_rgba(239,68,68,0.25)] px-1.5 py-0.5 rounded flex items-center gap-1 font-mono tracking-wider"
+                        title="Model configured in backend .env (Iron Man Armor Spec)"
                       >
-                        <Cpu className="w-2.5 h-2.5" />
-                        {backendStatus.model}
+                        {/* Authentic Iron Man Arc Reactor Heart Icon from Reference */}
+                        <svg className="w-2.5 h-2.5 flex-shrink-0 animate-pulse drop-shadow-[0_0_6px_rgba(0,243,255,0.8)]" viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          {/* Outer reactor rim / coil ring in cyan */}
+                          <circle cx="12" cy="12" r="10" stroke="#00f3ff" strokeOpacity="0.9" />
+                          <circle cx="12" cy="12" r="7.5" stroke="#38bdf8" strokeOpacity="0.6" strokeWidth="1" />
+                          {/* Radial power channels in deep arc blue */}
+                          <path d="M12 2v2.5" stroke="#00f3ff" />
+                          <path d="M12 19.5v2.5" stroke="#00f3ff" />
+                          <path d="M2 12h2.5" stroke="#00f3ff" />
+                          <path d="M19.5 12h2.5" stroke="#00f3ff" />
+                          <path d="m4.93 4.93 1.8 1.8" stroke="#00f3ff" />
+                          <path d="m17.27 17.27 1.8 1.8" stroke="#00f3ff" />
+                          <path d="m4.93 19.07 1.8-1.8" stroke="#00f3ff" />
+                          <path d="m17.27 6.73 1.8-1.8" stroke="#00f3ff" />
+                          {/* Outer core triangle in glowing electric cyan */}
+                          <polygon
+                            points="12,18 6.8,8.2 17.2,8.2"
+                            stroke="#00f3ff"
+                            strokeWidth="1.6"
+                            fill="#0891b2"
+                            fillOpacity="0.4"
+                          />
+                          {/* High-intensity pure white energy core */}
+                          <polygon
+                            points="12,15.5 8.2,8.8 15.8,8.8"
+                            stroke="#ffffff"
+                            strokeWidth="1.2"
+                            fill="#ffffff"
+                            fillOpacity="0.95"
+                          />
+                        </svg>
+                        <span className="font-semibold text-red-400">{backendStatus.model.toUpperCase()}</span>
                       </span>
                     )}
+
+                    {/* Routing Mode Selector */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowRoutingMenu(prev => !prev);
+                          setShowStackDrawer(false);
+                          setShowSessionsDrawer(false);
+                        }}
+                        className="text-[9px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50 shadow-[0_0_8px_rgba(0,243,255,0.12)]"
+                        title="Routing Mode: Click to switch between Auto (JEV), Specialized Modes, or Custom Stack"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-pulse" />
+                        <span className="font-medium">
+                          {routingMode === 'auto'
+                            ? '⚡ JEV AUTO'
+                            : routingMode === 'explicit_templates'
+                              ? `◈ PROTOCOLS (${explicitTemplates.length})`
+                              : routingMode.toUpperCase().replace('_', ' ')}
+                        </span>
+                        <ChevronDown className="w-2.5 h-2.5 opacity-70 text-neon-cyan" />
+                      </button>
+
+                      {/* Stark Directives Hologram Menu */}
+                      <AnimatePresence>
+                        {showRoutingMenu && (
+                          <>
+                            <div
+                              className="fixed inset-0 z-40"
+                              onClick={() => setShowRoutingMenu(false)}
+                            />
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.94, y: -6 }}
+                              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+                              className="absolute left-0 top-full mt-1.5 w-[330px] rounded-xl bg-black/92 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs z-50"
+                            >
+                              {/* Holographic HUD Top Glow */}
+                              <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-neon-cyan to-transparent opacity-80" />
+
+                              {/* Hologram Header */}
+                              <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between border-b border-neon-cyan/20 bg-neon-cyan/[0.04]">
+                                <div className="flex items-center gap-2">
+                                  <span className="relative flex h-2 w-2">
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-neon-cyan opacity-75" />
+                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-neon-cyan" />
+                                  </span>
+                                  <span className="text-[11px] font-bold tracking-widest text-neon-cyan font-mono flex items-center gap-1.5">
+                                    <span>◈ JARVIS DIRECTIVES</span>
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[8.5px] font-mono text-neon-cyan/80 bg-neon-cyan/10 border border-neon-cyan/30 px-1.5 py-0.5 rounded tracking-wider">
+                                    {routingMode === 'explicit_templates' ? 'CUSTOM' : routingMode.toUpperCase().replace('_', ' ')}
+                                  </span>
+                                  <button
+                                    onClick={() => setShowRoutingMenu(false)}
+                                    className="text-muted-foreground hover:text-neon-cyan p-0.5 transition-colors cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* 2-Column Hologram Directives Grid */}
+                              <div className="p-3 space-y-2">
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  {ROUTING_MODES.map(m => {
+                                    const isSelected = routingMode === m.id;
+                                    return (
+                                      <button
+                                        key={m.id}
+                                        type="button"
+                                        title={m.desc}
+                                        onClick={() => {
+                                          setRoutingMode(m.id);
+                                          setShowRoutingMenu(false);
+                                        }}
+                                        className={`px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between group cursor-pointer ${isSelected
+                                          ? 'bg-neon-cyan/15 border-neon-cyan/60 text-foreground shadow-[0_0_12px_rgba(0,243,255,0.2)] font-semibold'
+                                          : 'bg-muted/10 border-glass-border/40 hover:border-neon-cyan/30 text-muted-foreground hover:text-foreground'
+                                          }`}
+                                      >
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <span className="text-xs flex-shrink-0">{m.icon}</span>
+                                          <span className="font-mono text-[9px] font-semibold tracking-wide truncate">
+                                            {m.label.toUpperCase()}
+                                          </span>
+                                        </div>
+                                        <span className={`text-[9px] ${isSelected ? 'text-neon-cyan' : 'text-muted-foreground/30 group-hover:text-muted-foreground'}`}>
+                                          {isSelected ? '◈' : '◇'}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                {/* Neural Protocol Matrix Link Footer */}
+                                <div className="pt-1.5 border-t border-neon-cyan/20">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setShowRoutingMenu(false);
+                                      setShowStackDrawer(true);
+                                      setShowSessionsDrawer(false);
+                                      setRoutingMode('explicit_templates');
+                                    }}
+                                    className={`w-full px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between cursor-pointer ${routingMode === 'explicit_templates'
+                                      ? 'bg-neon-cyan/20 border-neon-cyan/50 text-foreground shadow-[0_0_10px_rgba(0,243,255,0.25)]'
+                                      : 'bg-neon-cyan/[0.04] border-neon-cyan/20 hover:border-neon-cyan/40 text-muted-foreground hover:text-foreground'
+                                      }`}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="text-neon-cyan text-xs">◈</span>
+                                      <span className="font-mono text-[9.5px] font-semibold tracking-wider text-neon-cyan truncate">
+                                        CUSTOM PROTOCOL MATRIX...
+                                      </span>
+                                    </div>
+                                    <ChevronRight className="w-3.5 h-3.5 text-neon-cyan/80 flex-shrink-0" />
+                                  </button>
+                                </div>
+                              </div>
+                            </motion.div>
+                          </>
+                        )}
+                      </AnimatePresence>
+                    </div>
                   </div>
                   <p className="text-[10px] text-muted-foreground tech-readout truncate mt-0.5">
                     {labContextLoaded
@@ -430,12 +774,29 @@ const JarvisAI = () => {
 
                 {/* Header Action Buttons */}
                 <div className="flex items-center gap-1">
+                  {/* Custom Prompt Stack (Full Control - Priority 1) */}
+                  <button
+                    onClick={toggleStackDrawer}
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${routingMode === 'explicit_templates'
+                      ? 'text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.3)]'
+                      : showStackDrawer
+                        ? 'text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/30'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                      }`}
+                    title={
+                      routingMode === 'explicit_templates'
+                        ? `Neural Protocols Active (${explicitTemplates.length}) - Click to configure`
+                        : 'JARVIS Neural Protocols'
+                    }
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                  </button>
+
                   {/* Sessions switcher toggle */}
                   <button
-                    onClick={() => setShowSessionsDrawer(s => !s)}
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors ${
-                      showSessionsDrawer ? 'text-neon-cyan bg-neon-cyan/10' : 'text-muted-foreground hover:text-foreground'
-                    }`}
+                    onClick={toggleSessionsDrawer}
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors cursor-pointer ${showSessionsDrawer ? 'text-neon-cyan bg-neon-cyan/10' : 'text-muted-foreground hover:text-foreground'
+                      }`}
                     title="Chat Sessions"
                   >
                     <Layers className="w-3.5 h-3.5" />
@@ -444,7 +805,7 @@ const JarvisAI = () => {
                   {/* New chat */}
                   <button
                     onClick={handleNewChat}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
                     title="Start New Chat Session"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -453,7 +814,7 @@ const JarvisAI = () => {
                   {messages.length > 0 && (
                     <button
                       onClick={handleClearChat}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
                       title="Clear current chat"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -461,13 +822,163 @@ const JarvisAI = () => {
                   )}
 
                   <button
-                    onClick={() => setIsOpen(false)}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      setIsOpen(false);
+                      setShowStackDrawer(false);
+                      setShowSessionsDrawer(false);
+                      setShowRoutingMenu(false);
+                    }}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
+
+              {/* Stark Arc-Reactor Neural Protocols Hologram (Floating Popover) */}
+              <AnimatePresence>
+                {showStackDrawer && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setShowStackDrawer(false)}
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.94, y: -6 }}
+                      transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+                      className="absolute right-3 top-14 z-50 w-[330px] rounded-xl bg-black/92 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs"
+                    >
+                      {/* Holographic HUD Top Glow */}
+                      <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-neon-cyan to-transparent opacity-80" />
+
+                      {/* Hologram Header */}
+                      <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between border-b border-neon-cyan/20 bg-neon-cyan/[0.04]">
+                        <div className="flex items-center gap-2">
+                          <span className="relative flex h-2 w-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-neon-cyan opacity-75" />
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-neon-cyan" />
+                          </span>
+                          <span className="text-[11px] font-bold tracking-widest text-neon-cyan font-mono flex items-center gap-1.5">
+                            <span>◈ NEURAL PROTOCOLS</span>
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {routingMode === 'explicit_templates' ? (
+                            <span className="text-[8.5px] font-mono text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/40 px-1.5 py-0.5 rounded tracking-wider shadow-[0_0_8px_rgba(0,243,255,0.3)]">
+                              ENGAGED
+                            </span>
+                          ) : (
+                            <span className="text-[8.5px] font-mono text-muted-foreground/60 px-1.5 py-0.5 rounded border border-glass-border">
+                              STANDBY
+                            </span>
+                          )}
+                          <button
+                            onClick={() => setShowStackDrawer(false)}
+                            className="text-muted-foreground hover:text-neon-cyan p-0.5 transition-colors cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Hologram Protocol Tiles */}
+                      <div className="p-3 space-y-2.5">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {CANONICAL_TEMPLATES.map(tmpl => {
+                            const isChecked = explicitTemplates.includes(tmpl.id);
+                            const isCore = tmpl.id === 'core';
+                            return (
+                              <button
+                                key={tmpl.id}
+                                type="button"
+                                disabled={isCore}
+                                onClick={() => {
+                                  if (isCore) return;
+                                  setExplicitTemplates(prev =>
+                                    prev.includes(tmpl.id)
+                                      ? prev.filter(id => id !== tmpl.id)
+                                      : [...prev, tmpl.id]
+                                  );
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between group ${isChecked
+                                  ? 'bg-neon-cyan/15 border-neon-cyan/60 text-foreground shadow-[0_0_12px_rgba(0,243,255,0.2)]'
+                                  : 'bg-muted/10 border-glass-border/40 hover:border-neon-cyan/30 text-muted-foreground hover:text-foreground'
+                                  } ${isCore ? 'opacity-90 cursor-not-allowed' : 'cursor-pointer'}`}
+                              >
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className={`text-[10px] ${isChecked ? 'text-neon-cyan' : 'text-muted-foreground/40 group-hover:text-muted-foreground'}`}>
+                                    {isChecked ? '◈' : '◇'}
+                                  </span>
+                                  <span className="font-mono text-[9px] font-semibold tracking-wide truncate">
+                                    {tmpl.name}
+                                  </span>
+                                </div>
+                                {isCore && (
+                                  <span className="text-[7.5px] font-mono text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 px-1 rounded flex-shrink-0">
+                                    LOCK
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Hologram Arc Sequence Line */}
+                        <div className="flex items-center justify-between px-2 py-1 rounded bg-neon-cyan/[0.04] border border-neon-cyan/20 text-[9px] font-mono text-muted-foreground">
+                          <span className="text-neon-cyan/80">ACTIVE: [{explicitTemplates.length}]</span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setExplicitTemplates(CANONICAL_TEMPLATES.map(t => t.id))}
+                              className="hover:text-neon-cyan underline cursor-pointer"
+                            >
+                              All
+                            </button>
+                            <span>/</span>
+                            <button
+                              type="button"
+                              onClick={() => setExplicitTemplates(['core'])}
+                              className="hover:text-neon-cyan underline cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Action Row */}
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRoutingMode('explicit_templates');
+                              setShowStackDrawer(false);
+                            }}
+                            className="flex-1 py-1.5 rounded-lg bg-gradient-to-r from-neon-cyan via-cyan-400 to-neon-purple text-black font-bold text-[11px] hover:opacity-95 transition-all cursor-pointer shadow-[0_0_15px_rgba(0,243,255,0.4)] flex items-center justify-center gap-1.5 tracking-wider"
+                          >
+                            <Zap className="w-3 h-3 fill-black" /> ENGAGE PROTOCOLS
+                          </button>
+                          {routingMode === 'explicit_templates' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRoutingMode('auto');
+                                setShowStackDrawer(false);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg border border-glass-border hover:bg-muted/30 text-muted-foreground hover:text-foreground text-[10px] font-mono transition-colors cursor-pointer"
+                              title="Switch back to Autonomous JEV Routing"
+                            >
+                              STANDBY
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
 
               {/* Chat Sessions Drawer */}
               <AnimatePresence>
@@ -492,7 +1003,7 @@ const JarvisAI = () => {
                         </button>
                       </div>
 
-                      <div className="max-h-40 overflow-y-auto space-y-1 pr-1" style={{ scrollbarWidth: 'thin' }}>
+                      <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
                         {sessions.map(s => (
                           <div
                             key={s.id}
@@ -500,11 +1011,10 @@ const JarvisAI = () => {
                               setActiveSessionId(s.id);
                               setShowSessionsDrawer(false);
                             }}
-                            className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors group ${
-                              s.id === activeSessionId
-                                ? 'bg-neon-cyan/15 border border-neon-cyan/30 text-neon-cyan font-medium'
-                                : 'bg-muted/10 hover:bg-muted/20 text-muted-foreground hover:text-foreground border border-transparent'
-                            }`}
+                            className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors group ${s.id === activeSessionId
+                              ? 'bg-neon-cyan/15 border border-neon-cyan/30 text-neon-cyan font-medium'
+                              : 'bg-muted/10 hover:bg-muted/20 text-muted-foreground hover:text-foreground border border-transparent'
+                              }`}
                           >
                             <div className="flex items-center gap-2 truncate flex-1 min-w-0">
                               <MessageSquare className="w-3 h-3 flex-shrink-0 opacity-70" />
@@ -529,7 +1039,7 @@ const JarvisAI = () => {
               </AnimatePresence>
 
               {/* Messages Area */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0" style={{ scrollbarWidth: 'thin' }}>
+              <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
                 {/* Backend offline state */}
                 {!backendStatus?.online && (
                   <div className="flex flex-col items-center justify-center h-full gap-3 text-center py-8">
@@ -601,20 +1111,19 @@ const JarvisAI = () => {
                     className={`flex gap-3 group ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     {msg.role === 'assistant' && (
-                      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-neon-cyan/20 to-neon-purple/20 border border-neon-cyan/30 flex items-center justify-center flex-shrink-0 mt-0.5">
-                        <Bot className="w-3.5 h-3.5 text-neon-cyan" />
+                      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-neon-cyan/25 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center flex-shrink-0 mt-0.5 shadow-[0_0_10px_rgba(0,243,255,0.2)]">
+                        <FuturisticBotIcon className="w-3.5 h-3.5 text-neon-cyan" />
                       </div>
                     )}
 
                     <div className={`max-w-[85%] ${msg.role === 'user' ? 'order-first' : ''}`}>
                       <div
-                        className={`rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${
-                          msg.role === 'user'
-                            ? 'bg-neon-purple/20 border border-neon-purple/30 text-foreground rounded-br-sm'
-                            : msg.isError
+                        className={`rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${msg.role === 'user'
+                          ? `bg-muted/15 border ${getThemeBorderClass()} text-foreground rounded-br-sm`
+                          : msg.isError
                             ? 'bg-red-500/10 border border-red-500/30 text-red-300 rounded-bl-sm'
                             : 'bg-muted/15 border border-muted/20 text-foreground/90 rounded-bl-sm'
-                        }`}
+                          }`}
                       >
                         {msg.isStreaming && !msg.content ? (
                           <div className="flex items-center gap-2 py-1">
@@ -631,15 +1140,36 @@ const JarvisAI = () => {
                         )}
                       </div>
 
-                      {/* Copy button for assistant messages */}
-                      {msg.role === 'assistant' && !msg.isStreaming && msg.content && (
-                        <button
-                          onClick={() => handleCopy(msg.id, msg.content)}
-                          className="opacity-0 group-hover:opacity-100 transition-opacity mt-1 ml-1 text-muted-foreground/50 hover:text-muted-foreground flex items-center gap-1 text-[10px]"
-                        >
-                          {copiedId === msg.id ? <Check className="w-3 h-3 text-neon-green" /> : <Copy className="w-3 h-3" />}
-                          {copiedId === msg.id ? 'Copied' : 'Copy'}
-                        </button>
+                      {/* Footer: Minimalistic JEV Route badge & Copy button */}
+                      {msg.role === 'assistant' && (
+                        <div className="flex items-center gap-2 mt-1 ml-1">
+                          {/* Minimalistic Route Indicator without prefix icons */}
+                          {msg.routing?.templates && msg.routing.templates.length > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider bg-neon-cyan/8 border border-neon-cyan/25 text-neon-cyan/80 shadow-[0_0_8px_rgba(0,243,255,0.08)]"
+                              title={`Routing Source: ${msg.routing.source || 'jev'} | Active Templates: ${msg.routing.templates.join(', ')}`}
+                            >
+                              <span className="opacity-70 text-[8px] font-sans">
+                                {msg.routing.jev_invoked ? 'JEV ROUTE:' : 'PROTOCOL:'}
+                              </span>
+                              <span className="font-semibold text-foreground/90">
+                                {msg.routing.templates.filter(t => t !== 'core').join(' + ').toUpperCase() || 'CORE'}
+                              </span>
+                            </span>
+                          )}
+
+                          {/* Copy button */}
+                          {!msg.isStreaming && msg.content && (
+                            <button
+                              onClick={() => handleCopy(msg.id, msg.content)}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground/50 hover:text-muted-foreground flex items-center gap-1 text-[10px] cursor-pointer"
+                              title="Copy response"
+                            >
+                              {copiedId === msg.id ? <Check className="w-3 h-3 text-neon-green" /> : <Copy className="w-3 h-3" />}
+                              {copiedId === msg.id ? 'Copied' : 'Copy'}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </motion.div>
@@ -687,24 +1217,34 @@ const JarvisAI = () => {
                         }
                         disabled={isLoading}
                         rows={1}
-                        className="w-full bg-muted/10 border border-muted/25 rounded-xl px-3.5 py-2.5 text-xs text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:border-neon-cyan/40 resize-none transition-colors disabled:opacity-50"
+                        className="w-full bg-muted/10 border border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)] rounded-xl px-3.5 py-2.5 text-xs text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50"
                         style={{ minHeight: '40px', maxHeight: '120px' }}
                       />
                     </div>
 
-                    <button
-                      onClick={() => handleSend()}
-                      disabled={!input.trim() || isLoading}
-                      className="w-10 h-10 rounded-xl bg-neon-cyan/15 hover:bg-neon-cyan/25 border border-neon-cyan/30 text-neon-cyan flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)]"
-                      title="Send Message"
-                    >
-                      {isLoading ? <Zap className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                    </button>
+                    {isLoading ? (
+                      <button
+                        onClick={handleCancel}
+                        className="w-10 h-10 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 flex items-center justify-center transition-all flex-shrink-0 hover:shadow-[0_0_15px_hsl(0,80%,50%,0.2)] cursor-pointer"
+                        title="Cancel generation"
+                      >
+                        <Square className="w-4 h-4 fill-current" />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleSend()}
+                        disabled={!input.trim()}
+                        className="w-10 h-10 rounded-xl bg-neon-cyan/15 hover:bg-neon-cyan/25 border-neon-cyan/30 text-neon-cyan hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)] border flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer"
+                        title="Send Message (Shift+Enter)"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between mt-1.5 px-1">
                     <span className="text-[9px] text-muted-foreground/40 tech-readout">
-                      ENTER TO SEND • SHIFT+ENTER FOR NEW LINE
+                      SHIFT+ENTER TO SEND • ENTER FOR NEW LINE
                     </span>
                     <button
                       onClick={() => setShowSessionsDrawer(s => !s)}
@@ -727,7 +1267,7 @@ const JarvisAI = () => {
         .jarvis-markdown .jarvis-p:last-child { margin-bottom: 0; }
         .jarvis-markdown .jarvis-h1 { font-size: 1.1em; font-weight: 700; margin: 0.6em 0 0.3em; color: hsl(var(--foreground)); font-family: monospace; }
         .jarvis-markdown .jarvis-h2 { font-size: 1em; font-weight: 700; margin: 0.5em 0 0.25em; color: hsl(185, 100%, 60%); font-family: monospace; }
-        .jarvis-markdown .jarvis-h3 { font-size: 0.95em; font-weight: 600; margin: 0.4em 0 0.2em; color: hsl(270, 100%, 75%); }
+        .jarvis-markdown .jarvis-h3 { font-size: 0.95em; font-weight: 600; margin: 0.4em 0 0.2em; color: hsl(185, 90%, 70%); }
         .jarvis-markdown .jarvis-li { margin-left: 1.2em; list-style-type: disc; margin-bottom: 0.25em; }
         .jarvis-markdown .jarvis-li-num { list-style-type: decimal; }
         .jarvis-markdown .jarvis-code-block { background: hsl(230,20%,8%); border: 1px solid hsl(215,20%,20%); border-radius: 8px; padding: 0.75em 1em; font-size: 0.85em; overflow-x: auto; margin: 0.5em 0; white-space: pre-wrap; }

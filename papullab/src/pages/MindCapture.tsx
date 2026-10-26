@@ -32,7 +32,8 @@ const MindCapture = () => {
       try {
         const stored = await db.getAll('captures');
         if (stored.length > 0) {
-          setEntries(stored.map(c => ({
+          const sorted = [...stored].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          setEntries(sorted.map(c => ({
             id: c.id,
             content: c.content,
             category: (c.type as MindEntry['category']) || 'thought',
@@ -136,14 +137,15 @@ const MindCapture = () => {
 
   const categories = ['idea', 'thought', 'observation', 'insight', 'problem'];
 
-  // Apply category filter (or actionable filter) then search
+  // Apply category filter (or actionable filter) then search, sorted latest first
   const filtered = entries
     .filter(e => {
       if (!filter) return true;
       if (filter === 'actionable') return e.isActionable;
       return e.category === filter;
     })
-    .filter(e => !search.trim() || e.content.toLowerCase().includes(search.toLowerCase()));
+    .filter(e => !search.trim() || e.content.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
   if (isLoading) {
     return (

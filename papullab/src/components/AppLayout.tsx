@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import ParticleBackground from './ParticleBackground';
-import MindCaptureButton from './MindCaptureButton';
 import ModeControls from './ModeControls';
 import JarvisAI from './JarvisAI';
 import { useAppMode } from '@/hooks/useAppMode';
@@ -40,7 +39,6 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
           {children}
         </motion.div>
       </main>
-      {!isCanvasRoute && <MindCaptureButton />}
       <JarvisAI />
     </div>
   );
