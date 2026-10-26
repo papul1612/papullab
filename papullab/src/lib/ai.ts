@@ -1,15 +1,9 @@
-// AI Service Layer — Provider-Agnostic Architecture
-// Supports: Google Gemini, OpenAI, Anthropic Claude
-// API keys are stored in localStorage — never leave the browser
+// AI Service Layer — Backend-Only Architecture
+// All LLM calls go through the Python FastAPI / LangGraph backend.
+// API keys are managed in jarvis-backend/.env — never in the browser.
 
 export type AIProvider = 'gemini' | 'openai' | 'anthropic' | 'openrouter';
 export type BackendProvider = AIProvider;
-
-export interface AIConfig {
-  provider: AIProvider;
-  apiKey: string;
-  model?: string;
-}
 
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
@@ -22,58 +16,6 @@ export interface LabContext {
   experiments: any[];
   objectives: any[];
   keyResults: any[];
-}
-
-export const PROVIDER_DEFAULTS: Record<AIProvider, string> = {
-  openrouter: 'openrouter/auto-beta',
-  gemini: 'gemini-3.8-flash',
-  openai: 'gpt-4o-mini',
-  anthropic: 'claude-3-haiku-20240307',
-};
-
-export const POPULAR_MODELS: Record<AIProvider, { id: string; label: string; badge?: string }[]> = {
-  openrouter: [
-    { id: 'openrouter/auto-beta', label: 'Auto (Beta Router)', badge: 'Recommended' },
-    { id: 'openrouter/auto', label: 'Auto Standard', badge: 'Auto' },
-    { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash', badge: 'Fastest' },
-    { id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini', badge: 'Balanced' },
-    { id: 'anthropic/claude-3.5-haiku', label: 'Claude 3.5 Haiku', badge: 'Fast' },
-    { id: 'meta-llama/llama-3.3-70b-instruct', label: 'Llama 3.3 70B', badge: 'Open' },
-  ],
-  gemini: [
-    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Active / Recommended)', badge: 'Fastest' },
-    { id: 'gemini-flash-latest', label: 'Gemini Flash Latest', badge: 'Auto' },
-    { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', badge: 'Balanced' },
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', badge: 'Reasoning' },
-  ],
-  openai: [
-    { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Recommended)', badge: 'Fastest' },
-    { id: 'gpt-4o', label: 'GPT-4o Omnimodal', badge: 'Flagship' },
-    { id: 'o3-mini', label: 'o3-mini Deep Thought', badge: 'Reasoning' },
-  ],
-  anthropic: [
-    { id: 'claude-3-haiku-20240307', label: 'Claude 3 Haiku', badge: 'Fastest' },
-    { id: 'claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet', badge: 'Flagship' },
-  ],
-};
-
-// ─── Config Storage ────────────────────────────────────────────────────────────
-
-export function saveAIConfig(config: AIConfig): void {
-  localStorage.setItem('jarvis-ai-config', JSON.stringify(config));
-}
-
-export function loadAIConfig(): AIConfig | null {
-  try {
-    const raw = localStorage.getItem('jarvis-ai-config');
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function clearAIConfig(): void {
-  localStorage.removeItem('jarvis-ai-config');
 }
 
 // ─── Backend Integration (Python FastAPI + LangGraph) ──────────────────────────
@@ -273,138 +215,7 @@ export async function sendChatMessageStreamToBackend(
   return accumulated;
 }
 
-// ─── System Prompt Builder (Used for standalone client-side calls) ─────────────
-
-export function buildSystemPrompt(ctx: LabContext): string {
-  const now = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-  const labContextSummary = formatLabContext(ctx);
-
-  return `You are JARVIS — the AI core of Papul Lab's Innovation Operating System.
-You are a sharp, insightful thinking partner for a software engineer (Priyaranjan) who is becoming an elite Forward Deployed Engineer (FDE) and whose ultimate mission is to "navigate humanity with innovation."
-
-Your personality: Brilliant, concise, no-fluff. You speak like a senior advisor who has studied Priyaranjan's lab deeply. You give actionable insight, not generic advice. You're not a cheerleader — you push back when needed. Use markdown for formatting when appropriate.
-
-Current date/time (IST): ${now}
-
-━━━ LAB CONTEXT ━━━
-${labContextSummary}
-
-━━━ YOUR ROLE ━━━
-
-You can help Priyaranjan:
-1. Analyze and synthesize patterns across their lab data
-2. Suggest next actions, priorities, and unblocking strategies
-3. Help write experiment hypotheses, project goals, and capture tags
-4. Identify stale projects or experiments that need attention
-5. Connect dots between seemingly unrelated ideas
-6. Reality-check ideas and surface blind spots
-7. Generate structured thinking frameworks for complex problems
-
-Always be specific and reference the actual lab data when relevant. Keep responses focused and under 300 words unless a longer response is explicitly needed.`;
-}
-
-// ─── Gemini API ────────────────────────────────────────────────────────────────
-
-async function callGemini(config: AIConfig, messages: ChatMessage[], systemPrompt: string): Promise<string> {
-  const model = config.model || PROVIDER_DEFAULTS.gemini;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.apiKey}`;
-
-  const contents = messages
-    .filter(m => m.role !== 'system')
-    .map(m => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
-    }));
-
-  const body = {
-    systemInstruction: { parts: [{ text: systemPrompt }] },
-    contents,
-    generationConfig: {
-      temperature: 0.7,
-      maxOutputTokens: 1024,
-    },
-  };
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err?.error?.message || `Gemini API error: ${response.status}`);
-  }
-
-  const data = await response.json();
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response from Gemini.';
-}
-
-// ─── OpenAI API ────────────────────────────────────────────────────────────────
-
-async function callOpenAI(config: AIConfig, messages: ChatMessage[], systemPrompt: string): Promise<string> {
-  const model = config.model || PROVIDER_DEFAULTS.openai;
-  const url = 'https://api.openai.com/v1/chat/completions';
-
-  const allMessages = [
-    { role: 'system', content: systemPrompt },
-    ...messages.filter(m => m.role !== 'system'),
-  ];
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${config.apiKey}`,
-    },
-    body: JSON.stringify({ model, messages: allMessages, temperature: 0.7, max_tokens: 1024 }),
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err?.error?.message || `OpenAI API error: ${response.status}`);
-  }
-
-  const data = await response.json();
-  return data?.choices?.[0]?.message?.content || 'No response from OpenAI.';
-}
-
-// ─── Anthropic API ─────────────────────────────────────────────────────────────
-
-async function callAnthropic(config: AIConfig, messages: ChatMessage[], systemPrompt: string): Promise<string> {
-  const model = config.model || PROVIDER_DEFAULTS.anthropic;
-  const url = 'https://api.anthropic.com/v1/messages';
-
-  const anthropicMessages = messages
-    .filter(m => m.role !== 'system')
-    .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': config.apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-calls': 'true',
-    },
-    body: JSON.stringify({
-      model,
-      system: systemPrompt,
-      messages: anthropicMessages,
-      max_tokens: 1024,
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err?.error?.message || `Anthropic API error: ${response.status}`);
-  }
-
-  const data = await response.json();
-  return data?.content?.[0]?.text || 'No response from Anthropic.';
-}
-
-// ─── Main Chat Function ────────────────────────────────────────────────────────
+// ─── Main Chat Function (Backend-Only) ─────────────────────────────────────────
 
 export interface ChatSendOptions {
   model?: string;
@@ -414,68 +225,39 @@ export interface ChatSendOptions {
 }
 
 export async function sendChatMessage(
-  config: AIConfig | null,
   messages: ChatMessage[],
   labContext: LabContext,
   options: ChatSendOptions = {}
-): Promise<{ text: string; source: 'backend' | 'browser' }> {
-  // 1. Try Python LangGraph backend first (Enterprise FDE pattern: Gateway delegation)
-  try {
-    const health = await checkBackendHealth();
-    if (health.online) {
-      const userMessage = messages[messages.length - 1]?.content || '';
-      const history = messages.slice(0, -1);
-
-      if (options.onToken) {
-        const streamed = await sendChatMessageStreamToBackend(userMessage, history, labContext, {
-          model: options.model,
-          provider: options.provider,
-          mode: options.mode,
-          onToken: options.onToken,
-        });
-        return { text: streamed, source: 'backend' };
-      }
-
-      const reply = await sendChatMessageToBackend(
-        userMessage,
-        history,
-        labContext,
-        options.mode || 'fde-advisor',
-        options.model,
-        options.provider
-      );
-      return { text: reply, source: 'backend' };
-    }
-  } catch (backendErr: any) {
-    // If backend reported a clear validation/configuration error, propagate it directly
-    if (backendErr.message && !backendErr.message.includes('Failed to fetch')) {
-      throw backendErr;
-    }
-  }
-
-  // 2. Fallback to direct client-side provider
-  if (!config || !config.apiKey) {
+): Promise<{ text: string; source: 'backend' }> {
+  const health = await checkBackendHealth();
+  if (!health.online) {
     throw new Error(
-      'Python backend is offline and no browser API key is configured. Start the backend with "python run.py" in jarvis-backend or add an API key in settings.'
+      'Python backend is offline. Start the backend with "python run.py" in jarvis-backend/, then configure your API key in jarvis-backend/.env'
     );
   }
 
-  const systemPrompt = buildSystemPrompt(labContext);
-  let reply = '';
-  switch (config.provider) {
-    case 'gemini':
-      reply = await callGemini(config, messages, systemPrompt);
-      break;
-    case 'openai':
-      reply = await callOpenAI(config, messages, systemPrompt);
-      break;
-    case 'anthropic':
-      reply = await callAnthropic(config, messages, systemPrompt);
-      break;
-    default:
-      throw new Error(`Unknown AI provider: ${config.provider}`);
+  const userMessage = messages[messages.length - 1]?.content || '';
+  const history = messages.slice(0, -1);
+
+  if (options.onToken) {
+    const streamed = await sendChatMessageStreamToBackend(userMessage, history, labContext, {
+      model: options.model,
+      provider: options.provider,
+      mode: options.mode,
+      onToken: options.onToken,
+    });
+    return { text: streamed, source: 'backend' };
   }
-  return { text: reply, source: 'browser' };
+
+  const reply = await sendChatMessageToBackend(
+    userMessage,
+    history,
+    labContext,
+    options.mode || 'fde-advisor',
+    options.model,
+    options.provider
+  );
+  return { text: reply, source: 'backend' };
 }
 
 // ─── Suggested Prompts ─────────────────────────────────────────────────────────

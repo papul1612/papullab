@@ -5,15 +5,10 @@ import {
   X,
   Send,
   Sparkles,
-  Settings2,
   ChevronDown,
   Trash2,
   Copy,
   Check,
-  KeyRound,
-  Eye,
-  EyeOff,
-  RotateCcw,
   Zap,
   Plus,
   MessageSquare,
@@ -23,16 +18,9 @@ import {
 import { db } from '@/lib/db';
 import {
   sendChatMessage,
-  loadAIConfig,
-  saveAIConfig,
-  clearAIConfig,
   checkBackendHealth,
   SUGGESTED_PROMPTS,
-  POPULAR_MODELS,
-  PROVIDER_DEFAULTS,
-  type AIConfig,
   type ChatMessage,
-  type AIProvider,
   type BackendHealth,
 } from '@/lib/ai';
 
@@ -84,38 +72,10 @@ interface ChatSession {
   model?: string;
 }
 
-const PROVIDERS: { id: AIProvider; label: string; placeholder: string; hint: string }[] = [
-  {
-    id: 'openrouter',
-    label: 'OpenRouter',
-    placeholder: 'sk-or-v1-...',
-    hint: 'Get key at openrouter.ai (supports auto-beta, claude, llama, etc.)',
-  },
-  {
-    id: 'gemini',
-    label: 'Google Gemini',
-    placeholder: 'AIzaSy...',
-    hint: 'Get free key at aistudio.google.com',
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    placeholder: 'sk-...',
-    hint: 'Get key at platform.openai.com',
-  },
-  {
-    id: 'anthropic',
-    label: 'Anthropic Claude',
-    placeholder: 'sk-ant-...',
-    hint: 'Get key at console.anthropic.com',
-  },
-];
-
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const JarvisAI = () => {
   const [isOpen, setIsOpen] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
 
   // Chat Sessions state
@@ -146,21 +106,8 @@ const JarvisAI = () => {
     return 'session-default';
   });
 
-  // Dynamic model choice
-  const [selectedModel, setSelectedModel] = useState<string>(() => {
-    return localStorage.getItem('jarvis-selected-model') || 'gemini-3.8-flash';
-  });
-
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [config, setConfig] = useState<AIConfig | null>(null);
-  const [configForm, setConfigForm] = useState<{ provider: AIProvider; apiKey: string; model: string }>({
-    provider: 'gemini',
-    apiKey: '',
-    model: '',
-  });
-
-  const [showApiKey, setShowApiKey] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [labContextLoaded, setLabContextLoaded] = useState(false);
   const [backendStatus, setBackendStatus] = useState<BackendHealth | null>(null);
@@ -181,10 +128,6 @@ const JarvisAI = () => {
   useEffect(() => {
     localStorage.setItem('jarvis-active-session-id', activeSessionId);
   }, [activeSessionId]);
-
-  useEffect(() => {
-    localStorage.setItem('jarvis-selected-model', selectedModel);
-  }, [selectedModel]);
 
   const updateActiveMessages = useCallback((updater: (prev: UIMessage[]) => UIMessage[]) => {
     setSessions(prev =>
@@ -215,10 +158,6 @@ const JarvisAI = () => {
     try {
       const health = await checkBackendHealth();
       setBackendStatus(health);
-      const savedModel = localStorage.getItem('jarvis-selected-model');
-      if (health.online && health.model && !savedModel) {
-        setSelectedModel(health.model);
-      }
       return health;
     } catch {
       setBackendStatus({ online: false });
@@ -226,19 +165,9 @@ const JarvisAI = () => {
     }
   }, []);
 
-  // Probe backend and load saved config on mount
+  // Probe backend on mount
   useEffect(() => {
-    const saved = loadAIConfig();
-    if (saved) {
-      setConfig(saved);
-      setConfigForm({ provider: saved.provider, apiKey: saved.apiKey, model: saved.model || '' });
-    }
-
-    pollBackend().then(health => {
-      if (!saved && !health.online) {
-        setShowSettings(true);
-      }
-    });
+    pollBackend();
   }, [pollBackend]);
 
   // Auto-scroll to bottom
@@ -282,7 +211,6 @@ const JarvisAI = () => {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       messages: [],
-      model: selectedModel,
     };
     setSessions(prev => [newSession, ...prev]);
     setActiveSessionId(newId);
@@ -311,32 +239,14 @@ const JarvisAI = () => {
     });
   };
 
-  const handleSaveConfig = () => {
-    if (!configForm.apiKey.trim()) return;
-    const newConfig: AIConfig = {
-      provider: configForm.provider,
-      apiKey: configForm.apiKey.trim(),
-      model: configForm.model.trim() || undefined,
-    };
-    saveAIConfig(newConfig);
-    setConfig(newConfig);
-    setShowSettings(false);
-  };
-
-  const handleClearConfig = () => {
-    clearAIConfig();
-    setConfig(null);
-    setConfigForm({ provider: 'gemini', apiKey: '', model: '' });
-    setShowSettings(true);
-  };
-
   const handleSend = async (text?: string) => {
     const messageText = (text || input).trim();
     if (!messageText || isLoading) return;
 
-    if (!config && !backendStatus?.online) {
-      setShowSettings(true);
-      return;
+    if (!backendStatus?.online) {
+      // Re-check backend before giving up
+      const freshHealth = await pollBackend();
+      if (!freshHealth.online) return;
     }
 
     if (!labContextRef.current) {
@@ -363,18 +273,17 @@ const JarvisAI = () => {
     setInput('');
     setIsLoading(true);
 
+    let streamAccumulated = '';
+
     try {
       const chatHistory: ChatMessage[] = messages
         .filter(m => !m.isError && !m.isStreaming)
         .map(m => ({ role: m.role, content: m.content }));
       chatHistory.push({ role: 'user', content: messageText });
 
-      const activeProvider = configForm.provider || backendStatus?.provider || config?.provider || 'openrouter';
-      const activeModel = selectedModel || backendStatus?.model || PROVIDER_DEFAULTS[activeProvider] || 'openrouter/auto-beta';
-
-      const response = await sendChatMessage(config, chatHistory, labContextRef.current, {
-        model: activeModel,
-        provider: activeProvider,
+      const response = await sendChatMessage(chatHistory, labContextRef.current, {
+        model: backendStatus?.model,
+        provider: backendStatus?.provider,
         onToken: (token: string) => {
           streamAccumulated += token;
           updateActiveMessages(prev =>
@@ -430,15 +339,6 @@ const JarvisAI = () => {
     if (!labContextLoaded) loadLabContext();
   };
 
-  const activeProvider = backendStatus?.online
-    ? backendStatus.provider || config?.provider || 'gemini'
-    : config?.provider || 'gemini';
-  const popularList = activeProvider === 'openrouter'
-    ? backendStatus?.model
-      ? [{ id: backendStatus.model, label: 'Configured OpenRouter model', badge: 'Backend' }]
-      : []
-    : POPULAR_MODELS[activeProvider] || POPULAR_MODELS.gemini;
-
   return (
     <>
       {/* Floating Trigger Button */}
@@ -491,7 +391,7 @@ const JarvisAI = () => {
                   <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-neon-cyan/20 to-neon-purple/20 border border-neon-cyan/30 flex items-center justify-center">
                     <Bot className="w-4 h-4 text-neon-cyan" />
                   </div>
-                  <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-neon-green border border-background" />
+                  <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-background ${backendStatus?.online ? 'bg-neon-green' : 'bg-red-500'}`} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -504,25 +404,22 @@ const JarvisAI = () => {
                         <span className="w-1.5 h-1.5 rounded-full bg-neon-green animate-pulse" />
                         LANGGRAPH CORE
                       </span>
-                    ) : config ? (
-                      <span className="text-[9px] tech-readout text-neon-cyan/70 bg-neon-cyan/10 px-1.5 py-0.5 rounded">
-                        BROWSER: {config.provider.toUpperCase()}
-                      </span>
                     ) : (
                       <span className="text-[9px] tech-readout text-muted-foreground/60 bg-muted/20 px-1.5 py-0.5 rounded">
                         OFFLINE
                       </span>
                     )}
 
-                    {/* Active Model Badge */}
-                    <button
-                      onClick={() => setShowSettings(s => !s)}
-                      className="text-[9px] tech-readout text-neon-purple bg-neon-purple/10 hover:bg-neon-purple/20 border border-neon-purple/30 px-1.5 py-0.5 rounded flex items-center gap-0.5 transition-colors"
-                      title="Click to customize AI model"
-                    >
-                      <Cpu className="w-2.5 h-2.5" />
-                      {selectedModel}
-                    </button>
+                    {/* Active Model Badge (read-only, from backend) */}
+                    {backendStatus?.online && backendStatus.model && (
+                      <span
+                        className="text-[9px] tech-readout text-neon-purple bg-neon-purple/10 border border-neon-purple/30 px-1.5 py-0.5 rounded flex items-center gap-0.5"
+                        title="Model configured in backend .env"
+                      >
+                        <Cpu className="w-2.5 h-2.5" />
+                        {backendStatus.model}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[10px] text-muted-foreground tech-readout truncate mt-0.5">
                     {labContextLoaded
@@ -562,16 +459,6 @@ const JarvisAI = () => {
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
-
-                  <button
-                    onClick={() => setShowSettings(!showSettings)}
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors ${
-                      showSettings ? 'text-neon-cyan bg-neon-cyan/10' : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                    title="AI Settings & Models"
-                  >
-                    <Settings2 className="w-3.5 h-3.5" />
-                  </button>
 
                   <button
                     onClick={() => setIsOpen(false)}
@@ -641,176 +528,35 @@ const JarvisAI = () => {
                 )}
               </AnimatePresence>
 
-              {/* Settings & Model Customization Drawer */}
-              <AnimatePresence>
-                {showSettings && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="border-b border-neon-cyan/10 overflow-hidden flex-shrink-0 max-h-[50vh] overflow-y-auto"
-                    style={{ scrollbarWidth: 'thin' }}
-                  >
-                    <div className="p-4 space-y-3.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Cpu className="w-3.5 h-3.5 text-neon-purple" />
-                          <span className="text-xs font-semibold text-foreground tech-readout">MODEL & ENGINE CONFIG</span>
-                        </div>
-                        {backendStatus?.online && (
-                          <span className="text-[9px] text-neon-green tech-readout">⚡ BACKEND ACTIVE</span>
-                        )}
-                      </div>
-
-                      {/* Model Selector Section */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <label className="text-[10px] text-muted-foreground tech-readout">ACTIVE MODEL</label>
-                          <span className="text-[9px] text-neon-cyan/80 font-mono">{selectedModel}</span>
-                        </div>
-
-                        {/* Popular Model Quick Picks */}
-                        <div className="grid grid-cols-2 gap-1.5 mb-2">
-                          {popularList.map(m => (
-                            <button
-                              key={m.id}
-                              onClick={() => {
-                                setSelectedModel(m.id);
-                                setConfigForm(f => ({ ...f, model: m.id }));
-                              }}
-                              className={`p-2 rounded-lg text-left text-[10px] font-medium transition-all border flex flex-col justify-between ${
-                                selectedModel === m.id
-                                  ? 'bg-neon-purple/20 border-neon-purple/50 text-foreground shadow-[0_0_12px_hsl(270,100%,60%,0.2)]'
-                                  : 'bg-muted/10 border-muted/20 text-muted-foreground hover:border-neon-purple/30 hover:text-foreground'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between w-full">
-                                <span className="font-mono truncate">{m.id}</span>
-                                {m.badge && (
-                                  <span className="text-[8px] px-1 rounded bg-neon-cyan/15 text-neon-cyan">
-                                    {m.badge}
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[9px] text-muted-foreground/60 truncate mt-0.5">{m.label}</span>
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Custom Model Input */}
-                        <div>
-                          <label className="text-[9px] text-muted-foreground/60 mb-1 block">
-                            Or type ANY custom model name for this provider:
-                          </label>
-                          <input
-                            type="text"
-                            value={selectedModel}
-                            onChange={e => {
-                              setSelectedModel(e.target.value);
-                              setConfigForm(f => ({ ...f, model: e.target.value }));
-                            }}
-                            placeholder="e.g. gemini-flash-latest, gpt-4o, claude-3-5-sonnet..."
-                            className="w-full bg-muted/10 border border-muted/30 rounded-lg px-3 py-1.5 text-xs text-foreground font-mono placeholder:text-muted-foreground/50 focus:outline-none focus:border-neon-purple/40"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Provider Select */}
-                      <div>
-                        <label className="text-[10px] text-muted-foreground tech-readout mb-1 block">PROVIDER</label>
-                        <div className="flex gap-1.5">
-                          {PROVIDERS.map(p => (
-                            <button
-                              key={p.id}
-                              onClick={() => {
-                                setConfigForm(f => ({
-                                  ...f,
-                                  provider: p.id,
-                                  model: PROVIDER_DEFAULTS[p.id],
-                                }));
-                                setSelectedModel(PROVIDER_DEFAULTS[p.id]);
-                              }}
-                              className={`flex-1 py-1.5 px-2 rounded-lg text-[10px] font-medium transition-all border ${
-                                configForm.provider === p.id
-                                  ? 'bg-neon-cyan/15 border-neon-cyan/40 text-neon-cyan'
-                                  : 'bg-muted/10 border-muted/20 text-muted-foreground hover:border-neon-cyan/20'
-                              }`}
-                            >
-                              {p.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Client-Side API Key (Fallback) */}
-                      <div>
-                        <label className="text-[10px] text-muted-foreground tech-readout mb-1 block">
-                          STANDALONE API KEY <span className="text-muted-foreground/40">(Fallback if Python offline)</span>
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showApiKey ? 'text' : 'password'}
-                            value={configForm.apiKey}
-                            onChange={e => setConfigForm(f => ({ ...f, apiKey: e.target.value }))}
-                            placeholder={PROVIDERS.find(p => p.id === configForm.provider)?.placeholder}
-                            className="w-full bg-muted/10 border border-muted/30 rounded-lg px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-neon-cyan/40 pr-8"
-                          />
-                          <button
-                            onClick={() => setShowApiKey(v => !v)}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                          >
-                            {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
-                        <p className="text-[10px] text-muted-foreground/60 mt-1">
-                          {PROVIDERS.find(p => p.id === configForm.provider)?.hint}
-                        </p>
-                      </div>
-
-                      <div className="flex gap-2">
-                        <button
-                          onClick={handleSaveConfig}
-                          disabled={!configForm.apiKey.trim()}
-                          className="flex-1 py-2 px-4 bg-neon-cyan/15 hover:bg-neon-cyan/25 border border-neon-cyan/30 rounded-lg text-neon-cyan text-xs font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          Save Standalone Key
-                        </button>
-                        {config && (
-                          <button
-                            onClick={handleClearConfig}
-                            className="py-2 px-3 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-lg text-red-400 text-xs transition-all"
-                            title="Disconnect Local Key"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
               {/* Messages Area */}
               <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0" style={{ scrollbarWidth: 'thin' }}>
-                {/* No config and no backend state */}
-                {!config && !backendStatus?.online && !showSettings && (
+                {/* Backend offline state */}
+                {!backendStatus?.online && (
                   <div className="flex flex-col items-center justify-center h-full gap-3 text-center py-8">
                     <div className="w-12 h-12 rounded-2xl bg-neon-cyan/10 border border-neon-cyan/20 flex items-center justify-center">
                       <Bot className="w-6 h-6 text-neon-cyan" />
                     </div>
-                    <p className="text-sm text-muted-foreground">Start the Python backend or connect an API key</p>
+                    <p className="text-sm text-muted-foreground">Start the Python backend to connect JARVIS</p>
+                    <div className="glass-panel p-3 rounded-lg text-left space-y-1.5 max-w-xs">
+                      <p className="text-[10px] text-neon-cyan tech-readout">SETUP INSTRUCTIONS</p>
+                      <p className="text-[11px] text-muted-foreground font-mono">
+                        1. Add your API key in <span className="text-neon-amber">jarvis-backend/.env</span>
+                      </p>
+                      <p className="text-[11px] text-muted-foreground font-mono">
+                        2. Run <span className="text-neon-green">python run.py</span> in jarvis-backend/
+                      </p>
+                    </div>
                     <button
-                      onClick={() => setShowSettings(true)}
-                      className="text-xs text-neon-cyan hover:underline"
+                      onClick={() => pollBackend()}
+                      className="text-xs text-neon-cyan hover:underline flex items-center gap-1 mt-1"
                     >
-                      Open Settings
+                      <Zap className="w-3 h-3" /> Retry Connection
                     </button>
                   </div>
                 )}
 
                 {/* Welcome / Suggested prompts */}
-                {(config || backendStatus?.online) && messages.length === 0 && (
+                {backendStatus?.online && messages.length === 0 && (
                   <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -820,9 +566,7 @@ const JarvisAI = () => {
                       <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-neon-cyan/10 border border-neon-cyan/20">
                         <Sparkles className="w-3 h-3 text-neon-cyan" />
                         <span className="text-xs text-neon-cyan font-medium">
-                          {backendStatus?.online
-                            ? `JARVIS Core Online (${selectedModel})`
-                            : 'JARVIS Online (Standalone)'}
+                          JARVIS Core Online ({backendStatus.model || 'default'})
                         </span>
                       </div>
                       <p className="text-xs text-muted-foreground">
@@ -902,7 +646,7 @@ const JarvisAI = () => {
                 ))}
 
                 {/* More suggested prompts after first exchange */}
-                {(config || backendStatus?.online) && messages.length > 0 && messages.length < 4 && !isLoading && (
+                {backendStatus?.online && messages.length > 0 && messages.length < 4 && !isLoading && (
                   <div className="space-y-1.5 pt-1">
                     <p className="text-[10px] text-muted-foreground/50 tech-readout px-1">QUICK PROMPTS</p>
                     {SUGGESTED_PROMPTS.slice(4, 6).map((prompt, i) => (
@@ -922,7 +666,7 @@ const JarvisAI = () => {
               </div>
 
               {/* Input Area */}
-              {(config || backendStatus?.online) && (
+              {backendStatus?.online && (
                 <div className="border-t border-neon-cyan/10 p-3 flex-shrink-0">
                   <div className="flex gap-2 items-end">
                     <div className="flex-1 relative">
@@ -939,7 +683,7 @@ const JarvisAI = () => {
                         placeholder={
                           isLoading
                             ? 'JARVIS is thinking & streaming...'
-                            : `Message JARVIS (${selectedModel})...`
+                            : `Message JARVIS (${backendStatus.model || 'default'})...`
                         }
                         disabled={isLoading}
                         rows={1}
