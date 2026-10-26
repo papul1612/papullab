@@ -21,6 +21,7 @@ class Settings:
     # OpenRouter
     OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "")
     OPENROUTER_MODEL: str = os.getenv("OPENROUTER_MODEL", "openrouter/auto")
+    JEV_MODEL: str = os.getenv("JEV_MODEL", "typesafe/jev-1.14")
 
     # Server
     HOST: str = os.getenv("HOST", "0.0.0.0")

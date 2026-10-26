@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage, AIMessage, BaseMessage
 
 from app.config import settings, get_llm
 from app.graph.jarvis import jarvis_graph, build_system_prompt
+from app.prompts.routing import resolve_prompt_route
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("jarvis-backend")
@@ -41,7 +42,8 @@ class ChatRequest(BaseModel):
     history: List[MessageDTO] = Field(default=[], description="Previous conversation turn history")
     user_name: Optional[str] = Field(default="Priyaranjan", description="User's display name")
     lab_context: Optional[str] = Field(default=None, description="Formatted summary of projects/captures/OKRs")
-    mode: Optional[str] = Field(default="fde-advisor", description="Agent behavior mode")
+    mode: Optional[str] = Field(default=None, description="Agent behavior mode (Priority 2) or 'auto' for JEV routing")
+    templates: Optional[List[str]] = Field(default=None, description="Explicit list of prompt templates (Priority 1)")
     provider: Optional[str] = Field(default=None, description="Dynamic LLM provider override")
     model: Optional[str] = Field(default=None, description="Dynamic model name override")
 
@@ -49,6 +51,9 @@ class ChatResponse(BaseModel):
     reply: str
     provider: str
     model: str
+    routing_source: Optional[str] = Field(default=None, description="Routing source: 'explicit_templates', 'explicit_mode', or 'jev'")
+    active_templates: Optional[List[str]] = Field(default=None, description="Active prompt templates for generation")
+    jev_invoked: Optional[bool] = Field(default=None, description="Whether JEV automatic routing was invoked")
     status: str = "success"
 
 class CaptureDecisionRequest(BaseModel):
@@ -115,7 +120,7 @@ async def capture_decision_endpoint(payload: CaptureDecisionRequest):
     if settings.OPENROUTER_API_KEY and settings.OPENROUTER_API_KEY != "your_openrouter_key_here":
         try:
             jev_payload = {
-                "model": "typesafe/jev-1.14",
+                "model": settings.JEV_MODEL,
                 "state": {"text": text},
                 "questions": {
                     "category": {
@@ -215,12 +220,23 @@ async def chat_endpoint(payload: ChatRequest):
         # Append the new user prompt
         langchain_messages.append(HumanMessage(content=payload.message))
 
+        # Deterministic 3-tier route resolution
+        routing = await resolve_prompt_route(
+            templates=payload.templates,
+            mode=payload.mode,
+            message=payload.message,
+        )
+
         # Initial state for LangGraph
         initial_state = {
             "messages": langchain_messages,
             "user_name": payload.user_name or "Priyaranjan",
             "lab_context": payload.lab_context,
-            "mode": payload.mode or "fde-advisor",
+            "mode": payload.mode,
+            "templates": payload.templates,
+            "active_templates": routing.templates,
+            "routing_source": routing.routing_source,
+            "jev_invoked": routing.jev_invoked,
             "provider": payload.provider,
             "model": payload.model,
         }
@@ -253,6 +269,9 @@ async def chat_endpoint(payload: ChatRequest):
             reply=reply_content,
             provider=payload.provider or settings.LLM_PROVIDER,
             model=model_name,
+            routing_source=final_state.get("routing_source") or routing.routing_source,
+            active_templates=final_state.get("active_templates") or routing.templates,
+            jev_invoked=final_state.get("jev_invoked") if final_state.get("jev_invoked") is not None else routing.jev_invoked,
             status="success",
         )
 
@@ -285,16 +304,32 @@ async def chat_stream_endpoint(payload: ChatRequest):
                     langchain_messages.append(AIMessage(content=item.content))
             langchain_messages.append(HumanMessage(content=payload.message))
 
+            # Deterministic 3-tier route resolution
+            routing = await resolve_prompt_route(
+                templates=payload.templates,
+                mode=payload.mode,
+                message=payload.message,
+            )
+
             state = {
                 "messages": langchain_messages,
                 "user_name": payload.user_name or "Priyaranjan",
                 "lab_context": payload.lab_context,
-                "mode": payload.mode or "fde-advisor",
+                "mode": payload.mode,
+                "templates": payload.templates,
+                "active_templates": routing.templates,
+                "routing_source": routing.routing_source,
+                "jev_invoked": routing.jev_invoked,
                 "provider": payload.provider,
                 "model": payload.model,
             }
 
-            system_msg = build_system_prompt(state)
+            logger.info(
+                f"SSE stream route: source={routing.routing_source}, "
+                f"templates={routing.templates}, jev_invoked={routing.jev_invoked}"
+            )
+
+            system_msg = build_system_prompt(state, templates=routing.templates)
             conversation = [system_msg] + langchain_messages
 
             llm = get_llm(provider=payload.provider, model=payload.model)

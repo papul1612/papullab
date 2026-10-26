@@ -107,7 +107,8 @@ export async function sendChatMessageToBackend(
   mode: string = 'fde-advisor',
   model?: string,
   provider?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  templates?: string[]
 ): Promise<string> {
   const labContextSummary = formatLabContext(labContext);
 
@@ -120,7 +121,8 @@ export async function sendChatMessageToBackend(
       history: history.map(h => ({ role: h.role, content: h.content })),
       user_name: 'Priyaranjan',
       lab_context: labContextSummary,
-      mode,
+      mode: templates && templates.length > 0 ? undefined : mode,
+      templates: templates && templates.length > 0 ? templates : undefined,
       model,
       provider,
     }),
@@ -147,6 +149,7 @@ export async function sendChatMessageStreamToBackend(
     model?: string;
     provider?: string;
     mode?: string;
+    templates?: string[];
     signal?: AbortSignal;
     onToken: (token: string) => void;
   }
@@ -162,7 +165,8 @@ export async function sendChatMessageStreamToBackend(
       history: history.map(h => ({ role: h.role, content: h.content })),
       user_name: 'Priyaranjan',
       lab_context: labContextSummary,
-      mode: options.mode || 'fde-advisor',
+      mode: options.templates && options.templates.length > 0 ? undefined : (options.mode || 'fde-advisor'),
+      templates: options.templates && options.templates.length > 0 ? options.templates : undefined,
       provider: options.provider,
       model: options.model,
     }),
@@ -225,6 +229,7 @@ export interface ChatSendOptions {
   model?: string;
   provider?: string;
   mode?: string;
+  templates?: string[];
   signal?: AbortSignal;
   onToken?: (token: string) => void;
 }
@@ -249,6 +254,7 @@ export async function sendChatMessage(
       model: options.model,
       provider: options.provider,
       mode: options.mode,
+      templates: options.templates,
       signal: options.signal,
       onToken: options.onToken,
     });
@@ -262,7 +268,8 @@ export async function sendChatMessage(
     options.mode || 'fde-advisor',
     options.model,
     options.provider,
-    options.signal
+    options.signal,
+    options.templates
   );
   return { text: reply, source: 'backend' };
 }
