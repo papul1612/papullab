@@ -106,13 +106,15 @@ export async function sendChatMessageToBackend(
   labContext: LabContext,
   mode: string = 'fde-advisor',
   model?: string,
-  provider?: string
+  provider?: string,
+  signal?: AbortSignal
 ): Promise<string> {
   const labContextSummary = formatLabContext(labContext);
 
   const res = await fetch(`${BACKEND_URL}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal,
     body: JSON.stringify({
       message,
       history: history.map(h => ({ role: h.role, content: h.content })),
@@ -145,6 +147,7 @@ export async function sendChatMessageStreamToBackend(
     model?: string;
     provider?: string;
     mode?: string;
+    signal?: AbortSignal;
     onToken: (token: string) => void;
   }
 ): Promise<string> {
@@ -153,6 +156,7 @@ export async function sendChatMessageStreamToBackend(
   const res = await fetch(`${BACKEND_URL}/api/chat/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: options.signal,
     body: JSON.stringify({
       message,
       history: history.map(h => ({ role: h.role, content: h.content })),
@@ -221,6 +225,7 @@ export interface ChatSendOptions {
   model?: string;
   provider?: string;
   mode?: string;
+  signal?: AbortSignal;
   onToken?: (token: string) => void;
 }
 
@@ -244,6 +249,7 @@ export async function sendChatMessage(
       model: options.model,
       provider: options.provider,
       mode: options.mode,
+      signal: options.signal,
       onToken: options.onToken,
     });
     return { text: streamed, source: 'backend' };
@@ -255,7 +261,8 @@ export async function sendChatMessage(
     labContext,
     options.mode || 'fde-advisor',
     options.model,
-    options.provider
+    options.provider,
+    options.signal
   );
   return { text: reply, source: 'backend' };
 }

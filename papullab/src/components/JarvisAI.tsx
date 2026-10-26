@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Cpu,
   Layers,
+  Square,
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import {
@@ -115,6 +116,7 @@ const JarvisAI = () => {
   const labContextRef = useRef<any>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Active session and its messages
   const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0];
@@ -273,6 +275,9 @@ const JarvisAI = () => {
     setInput('');
     setIsLoading(true);
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     let streamAccumulated = '';
 
     try {
@@ -284,6 +289,7 @@ const JarvisAI = () => {
       const response = await sendChatMessage(chatHistory, labContextRef.current, {
         model: backendStatus?.model,
         provider: backendStatus?.provider,
+        signal: controller.signal,
         onToken: (token: string) => {
           streamAccumulated += token;
           updateActiveMessages(prev =>
@@ -305,20 +311,38 @@ const JarvisAI = () => {
         )
       );
     } catch (err: any) {
-      updateActiveMessages(prev =>
-        prev.map(m =>
-          m.id === assistantId
-            ? { ...m, content: `**Error:** ${err.message}`, isStreaming: false, isError: true }
-            : m
-        )
-      );
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        updateActiveMessages(prev =>
+          prev.map(m =>
+            m.id === assistantId
+              ? { ...m, content: streamAccumulated ? `${streamAccumulated}\n\n*[Response cancelled]*` : '*[Request cancelled]*', isStreaming: false }
+              : m
+          )
+        );
+      } else {
+        updateActiveMessages(prev =>
+          prev.map(m =>
+            m.id === assistantId
+              ? { ...m, content: `**Error:** ${err.message}`, isStreaming: false, isError: true }
+              : m
+          )
+        );
+      }
     } finally {
       setIsLoading(false);
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleCancel = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
     }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // Shift + Enter sends the message; normal Enter creates a newline
+    if (e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
@@ -492,7 +516,7 @@ const JarvisAI = () => {
                         </button>
                       </div>
 
-                      <div className="max-h-40 overflow-y-auto space-y-1 pr-1" style={{ scrollbarWidth: 'thin' }}>
+                      <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
                         {sessions.map(s => (
                           <div
                             key={s.id}
@@ -529,7 +553,7 @@ const JarvisAI = () => {
               </AnimatePresence>
 
               {/* Messages Area */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0" style={{ scrollbarWidth: 'thin' }}>
+              <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
                 {/* Backend offline state */}
                 {!backendStatus?.online && (
                   <div className="flex flex-col items-center justify-center h-full gap-3 text-center py-8">
@@ -692,19 +716,29 @@ const JarvisAI = () => {
                       />
                     </div>
 
-                    <button
-                      onClick={() => handleSend()}
-                      disabled={!input.trim() || isLoading}
-                      className="w-10 h-10 rounded-xl bg-neon-cyan/15 hover:bg-neon-cyan/25 border border-neon-cyan/30 text-neon-cyan flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)]"
-                      title="Send Message"
-                    >
-                      {isLoading ? <Zap className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                    </button>
+                    {isLoading ? (
+                      <button
+                        onClick={handleCancel}
+                        className="w-10 h-10 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 flex items-center justify-center transition-all flex-shrink-0 hover:shadow-[0_0_15px_hsl(0,80%,50%,0.2)]"
+                        title="Cancel generation"
+                      >
+                        <Square className="w-4 h-4 fill-current" />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleSend()}
+                        disabled={!input.trim()}
+                        className="w-10 h-10 rounded-xl bg-neon-cyan/15 hover:bg-neon-cyan/25 border border-neon-cyan/30 text-neon-cyan flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)]"
+                        title="Send Message (Shift+Enter)"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between mt-1.5 px-1">
                     <span className="text-[9px] text-muted-foreground/40 tech-readout">
-                      ENTER TO SEND • SHIFT+ENTER FOR NEW LINE
+                      SHIFT+ENTER TO SEND • ENTER FOR NEW LINE
                     </span>
                     <button
                       onClick={() => setShowSessionsDrawer(s => !s)}
