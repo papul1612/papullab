@@ -578,26 +578,29 @@ const JarvisAI = () => {
                   <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-background ${backendStatus?.online ? 'bg-neon-green shadow-[0_0_6px_rgba(34,197,94,0.6)]' : 'bg-red-500'}`} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1.5 mb-1">
                     <span className="text-sm font-bold text-foreground font-display tracking-wider">JARVIS</span>
                     {backendStatus?.online ? (
                       <span
-                        className="text-[9px] tech-readout text-neon-green bg-neon-green/10 border border-neon-green/30 px-1.5 py-0.5 rounded flex items-center gap-1"
+                        className="text-[9px] tech-readout text-neon-green bg-neon-green/10 border border-neon-green/30 px-1.5 py-0.5 rounded flex items-center gap-1 flex-shrink-0"
                         title={`Python LangGraph Core Connected (${backendStatus.provider?.toUpperCase()} - ${backendStatus.model})`}
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-neon-green animate-pulse" />
                         LANGGRAPH CORE
                       </span>
                     ) : (
-                      <span className="text-[9px] tech-readout text-muted-foreground/60 bg-muted/20 px-1.5 py-0.5 rounded">
+                      <span className="text-[9px] tech-readout text-muted-foreground/60 bg-muted/20 px-1.5 py-0.5 rounded flex-shrink-0">
                         OFFLINE
                       </span>
                     )}
+                  </div>
 
+                  {/* Badges in horizontal line: Model Badge + Routing Mode Selector */}
+                  <div className="flex items-center gap-1.5 flex-nowrap">
                     {/* Active Model Badge (Iron Man Hot-Rod Red & Gold Armor Spec) */}
                     {backendStatus?.online && backendStatus.model && (
                       <span
-                        className="text-[9px] tech-readout text-red-400 bg-red-950/40 border border-red-500/50 shadow-[0_0_8px_rgba(239,68,68,0.25)] px-1.5 py-0.5 rounded flex items-center gap-1 font-mono tracking-wider"
+                        className="text-[9px] tech-readout text-red-400 bg-red-950/40 border border-red-500/50 shadow-[0_0_8px_rgba(239,68,68,0.25)] px-1.5 py-0.5 rounded flex items-center gap-1 font-mono tracking-wider flex-shrink-0"
                         title="Model configured in backend .env (Iron Man Armor Spec)"
                       >
                         {/* Authentic Iron Man Arc Reactor Heart Icon from Reference */}
@@ -636,7 +639,7 @@ const JarvisAI = () => {
                     )}
 
                     {/* Routing Mode Selector */}
-                    <div className="relative">
+                    <div className="relative flex-shrink-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -644,11 +647,11 @@ const JarvisAI = () => {
                           setShowStackDrawer(false);
                           setShowSessionsDrawer(false);
                         }}
-                        className="text-[9px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50 shadow-[0_0_8px_rgba(0,243,255,0.12)]"
+                        className="text-[9px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50 shadow-[0_0_8px_rgba(0,243,255,0.12)] flex-shrink-0"
                         title="Routing Mode: Click to switch between Auto (JEV), Specialized Modes, or Custom Stack"
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-pulse" />
-                        <span className="font-medium">
+                        <span className="font-medium whitespace-nowrap">
                           {routingMode === 'auto'
                             ? '⚡ JEV AUTO'
                             : routingMode === 'explicit_templates'
@@ -658,7 +661,7 @@ const JarvisAI = () => {
                         <ChevronDown className="w-2.5 h-2.5 opacity-70 text-neon-cyan" />
                       </button>
 
-                      {/* Stark Directives Hologram Menu */}
+                      {/* Stark Directives Hologram Menu (Anchored to right of button to avoid clipping) */}
                       <AnimatePresence>
                         {showRoutingMenu && (
                           <>
@@ -671,7 +674,7 @@ const JarvisAI = () => {
                               animate={{ opacity: 1, scale: 1, y: 0 }}
                               exit={{ opacity: 0, scale: 0.94, y: -6 }}
                               transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-                              className="absolute left-0 top-full mt-1.5 w-[330px] rounded-xl bg-black/92 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs z-50"
+                              className="absolute left-0 sm:left-auto sm:right-[-80px] top-full mt-1.5 w-[330px] rounded-xl bg-black/95 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs z-50"
                             >
                               {/* Holographic HUD Top Glow */}
                               <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-neon-cyan to-transparent opacity-80" />
@@ -774,10 +777,10 @@ const JarvisAI = () => {
 
                 {/* Header Action Buttons */}
                 <div className="flex items-center gap-1">
-                  {/* Custom Prompt Stack (Full Control - Priority 1) */}
+                  {/* Custom Prompt Stack (Full Control - Priority 1) - Hidden to prevent overlap */}
                   <button
                     onClick={toggleStackDrawer}
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${routingMode === 'explicit_templates'
+                    className={`hidden w-7 h-7 rounded-lg items-center justify-center transition-all cursor-pointer ${routingMode === 'explicit_templates'
                       ? 'text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.3)]'
                       : showStackDrawer
                         ? 'text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/30'
