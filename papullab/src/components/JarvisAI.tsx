@@ -30,6 +30,53 @@ import {
   type BackendHealth,
 } from '@/lib/ai';
 
+// ─── Futuristic Cybernetic Brain / Neural Synapse Icon ───────────────────────────
+
+function FuturisticBotIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      className={`${className} flex-shrink-0 drop-shadow-[0_0_8px_rgba(0,243,255,0.75)]`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {/* Central High-Dimensional Neural Core Node */}
+      <circle cx="12" cy="12" r="2.2" fill="#ffffff" stroke="#00f3ff" strokeWidth="1.4" />
+      <circle cx="12" cy="12" r="4.2" stroke="#00f3ff" strokeOpacity="0.4" strokeWidth="0.8" strokeDasharray="1.5 1.5" />
+
+      {/* Primary Neural Synaptic Pathways (Dendrites & Axons) */}
+      <path d="M12 9.8V4" stroke="#00f3ff" strokeWidth="1.5" />
+      <path d="M12 14.2V20" stroke="#00f3ff" strokeWidth="1.5" />
+      <path d="M9.8 12H4" stroke="#00f3ff" strokeWidth="1.5" />
+      <path d="M14.2 12H20" stroke="#00f3ff" strokeWidth="1.5" />
+
+      {/* Diagonal Synaptic Interlinks */}
+      <path d="M10.4 10.4L6 6" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.8" />
+      <path d="M13.6 10.4L18 6" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.8" />
+      <path d="M10.4 13.6L6 18" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.8" />
+      <path d="M13.6 13.6L18 18" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.8" />
+
+      {/* Peripheral Brain Hemisphere Curvature Interlinks */}
+      <path d="M6 6C8.5 3.5 15.5 3.5 18 6" stroke="#00f3ff" strokeWidth="1" strokeOpacity="0.6" />
+      <path d="M6 18C8.5 20.5 15.5 20.5 18 18" stroke="#00f3ff" strokeWidth="1" strokeOpacity="0.6" />
+      <path d="M4 12C3.8 8.5 4.8 6.5 6 6" stroke="#00f3ff" strokeWidth="1" strokeOpacity="0.6" />
+      <path d="M20 12C20.2 8.5 19.2 6.5 18 6" stroke="#00f3ff" strokeWidth="1" strokeOpacity="0.6" />
+
+      {/* Synaptic Junction Nodes */}
+      <circle cx="12" cy="4" r="1.3" fill="#00f3ff" />
+      <circle cx="12" cy="20" r="1.3" fill="#00f3ff" />
+      <circle cx="4" cy="12" r="1.3" fill="#00f3ff" />
+      <circle cx="20" cy="12" r="1.3" fill="#00f3ff" />
+      <circle cx="6" cy="6" r="1.2" fill="#38bdf8" />
+      <circle cx="18" cy="6" r="1.2" fill="#38bdf8" />
+      <circle cx="6" cy="18" r="1.2" fill="#38bdf8" />
+      <circle cx="18" cy="18" r="1.2" fill="#38bdf8" />
+    </svg>
+  );
+}
+
 // ─── Simple Markdown Renderer ──────────────────────────────────────────────────
 
 function renderMarkdown(text: string): string {
@@ -107,6 +154,11 @@ interface UIMessage {
   timestamp: number;
   isStreaming?: boolean;
   isError?: boolean;
+  routing?: {
+    source?: string;
+    templates?: string[];
+    jev_invoked?: boolean;
+  };
 }
 
 interface ChatSession {
@@ -154,14 +206,8 @@ const JarvisAI = () => {
   }, []);
 
   const getThemeBorderClass = useCallback(() => {
-    if (routingMode === 'auto') {
-      return 'border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.15)]';
-    }
-    if (routingMode === 'explicit_templates') {
-      return 'border-neon-cyan/50 shadow-[0_0_12px_rgba(0,243,255,0.2)]';
-    }
-    return 'border-amber-400/40 shadow-[0_0_10px_rgba(251,191,36,0.18)]';
-  }, [routingMode]);
+    return 'border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.15)]';
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('jarvis-routing-mode', routingMode);
@@ -378,16 +424,28 @@ const JarvisAI = () => {
         .map(m => ({ role: m.role, content: m.content }));
       chatHistory.push({ role: 'user', content: messageText });
 
+      let capturedRouting: any = null;
+
       const sendOptions: any = {
         model: backendStatus?.model,
         provider: backendStatus?.provider,
         signal: controller.signal,
+        onRouting: (routingInfo: any) => {
+          capturedRouting = routingInfo;
+          updateActiveMessages(prev =>
+            prev.map(m =>
+              m.id === assistantId
+                ? { ...m, routing: routingInfo }
+                : m
+            )
+          );
+        },
         onToken: (token: string) => {
           streamAccumulated += token;
           updateActiveMessages(prev =>
             prev.map(m =>
               m.id === assistantId
-                ? { ...m, content: streamAccumulated, isStreaming: false }
+                ? { ...m, content: streamAccumulated, isStreaming: false, routing: capturedRouting || m.routing }
                 : m
             )
           );
@@ -408,7 +466,7 @@ const JarvisAI = () => {
       updateActiveMessages(prev =>
         prev.map(m =>
           m.id === assistantId
-            ? { ...m, content: response.text || streamAccumulated, isStreaming: false }
+            ? { ...m, content: response.text || streamAccumulated, isStreaming: false, routing: capturedRouting || response.routing || m.routing }
             : m
         )
       );
@@ -514,10 +572,10 @@ const JarvisAI = () => {
               {/* Header */}
               <div className="flex items-center gap-3 px-4 py-3 border-b border-neon-cyan/15 flex-shrink-0">
                 <div className="relative">
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-neon-cyan/20 to-neon-purple/20 border border-neon-cyan/30 flex items-center justify-center">
-                    <Bot className="w-4 h-4 text-neon-cyan" />
+                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-neon-cyan/25 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center shadow-[0_0_12px_rgba(0,243,255,0.25)]">
+                    <FuturisticBotIcon className="w-4 h-4 text-neon-cyan" />
                   </div>
-                  <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-background ${backendStatus?.online ? 'bg-neon-green' : 'bg-red-500'}`} />
+                  <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-background ${backendStatus?.online ? 'bg-neon-green shadow-[0_0_6px_rgba(34,197,94,0.6)]' : 'bg-red-500'}`} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -542,18 +600,36 @@ const JarvisAI = () => {
                         className="text-[9px] tech-readout text-red-400 bg-red-950/40 border border-red-500/50 shadow-[0_0_8px_rgba(239,68,68,0.25)] px-1.5 py-0.5 rounded flex items-center gap-1 font-mono tracking-wider"
                         title="Model configured in backend .env (Iron Man Armor Spec)"
                       >
-                        {/* Iron Man Arc Reactor Symbol */}
-                        <svg className="w-2.5 h-2.5 text-amber-400 flex-shrink-0 animate-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="12" cy="12" r="10" />
-                          <circle cx="12" cy="12" r="4" fill="currentColor" fillOpacity="0.4" />
-                          <path d="M12 2v4" />
-                          <path d="M12 18v4" />
-                          <path d="M2 12h4" />
-                          <path d="M18 12h4" />
-                          <path d="m4.93 4.93 2.83 2.83" />
-                          <path d="m16.24 16.24 2.83 2.83" />
-                          <path d="m4.93 19.07 2.83-2.83" />
-                          <path d="m16.24 7.76 2.83-2.83" />
+                        {/* Authentic Iron Man Arc Reactor Heart Icon from Reference */}
+                        <svg className="w-2.5 h-2.5 flex-shrink-0 animate-pulse drop-shadow-[0_0_6px_rgba(0,243,255,0.8)]" viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          {/* Outer reactor rim / coil ring in cyan */}
+                          <circle cx="12" cy="12" r="10" stroke="#00f3ff" strokeOpacity="0.9" />
+                          <circle cx="12" cy="12" r="7.5" stroke="#38bdf8" strokeOpacity="0.6" strokeWidth="1" />
+                          {/* Radial power channels in deep arc blue */}
+                          <path d="M12 2v2.5" stroke="#00f3ff" />
+                          <path d="M12 19.5v2.5" stroke="#00f3ff" />
+                          <path d="M2 12h2.5" stroke="#00f3ff" />
+                          <path d="M19.5 12h2.5" stroke="#00f3ff" />
+                          <path d="m4.93 4.93 1.8 1.8" stroke="#00f3ff" />
+                          <path d="m17.27 17.27 1.8 1.8" stroke="#00f3ff" />
+                          <path d="m4.93 19.07 1.8-1.8" stroke="#00f3ff" />
+                          <path d="m17.27 6.73 1.8-1.8" stroke="#00f3ff" />
+                          {/* Outer core triangle in glowing electric cyan */}
+                          <polygon
+                            points="12,18 6.8,8.2 17.2,8.2"
+                            stroke="#00f3ff"
+                            strokeWidth="1.6"
+                            fill="#0891b2"
+                            fillOpacity="0.4"
+                          />
+                          {/* High-intensity pure white energy core */}
+                          <polygon
+                            points="12,15.5 8.2,8.8 15.8,8.8"
+                            stroke="#ffffff"
+                            strokeWidth="1.2"
+                            fill="#ffffff"
+                            fillOpacity="0.95"
+                          />
                         </svg>
                         <span className="font-semibold text-red-400">{backendStatus.model.toUpperCase()}</span>
                       </span>
@@ -568,23 +644,18 @@ const JarvisAI = () => {
                           setShowStackDrawer(false);
                           setShowSessionsDrawer(false);
                         }}
-                        className={`text-[9px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer ${routingMode === 'auto'
-                          ? 'text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50'
-                          : routingMode === 'explicit_templates'
-                            ? 'text-neon-purple bg-neon-purple/15 border-neon-purple/40 hover:bg-neon-purple/25 shadow-[0_0_10px_rgba(168,85,247,0.2)]'
-                            : 'text-amber-400 bg-amber-400/10 border-amber-400/30 hover:bg-amber-400/20'
-                          }`}
+                        className="text-[9px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50 shadow-[0_0_8px_rgba(0,243,255,0.12)]"
                         title="Routing Mode: Click to switch between Auto (JEV), Specialized Modes, or Custom Stack"
                       >
-                        <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
-                        <span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-pulse" />
+                        <span className="font-medium">
                           {routingMode === 'auto'
                             ? '⚡ JEV AUTO'
                             : routingMode === 'explicit_templates'
                               ? `◈ PROTOCOLS (${explicitTemplates.length})`
                               : routingMode.toUpperCase().replace('_', ' ')}
                         </span>
-                        <ChevronDown className="w-2.5 h-2.5 opacity-70" />
+                        <ChevronDown className="w-2.5 h-2.5 opacity-70 text-neon-cyan" />
                       </button>
 
                       {/* Stark Directives Hologram Menu */}
@@ -1040,8 +1111,8 @@ const JarvisAI = () => {
                     className={`flex gap-3 group ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     {msg.role === 'assistant' && (
-                      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-neon-cyan/20 to-neon-purple/20 border border-neon-cyan/30 flex items-center justify-center flex-shrink-0 mt-0.5">
-                        <Bot className="w-3.5 h-3.5 text-neon-cyan" />
+                      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-neon-cyan/25 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center flex-shrink-0 mt-0.5 shadow-[0_0_10px_rgba(0,243,255,0.2)]">
+                        <FuturisticBotIcon className="w-3.5 h-3.5 text-neon-cyan" />
                       </div>
                     )}
 
@@ -1069,15 +1140,36 @@ const JarvisAI = () => {
                         )}
                       </div>
 
-                      {/* Copy button for assistant messages */}
-                      {msg.role === 'assistant' && !msg.isStreaming && msg.content && (
-                        <button
-                          onClick={() => handleCopy(msg.id, msg.content)}
-                          className="opacity-0 group-hover:opacity-100 transition-opacity mt-1 ml-1 text-muted-foreground/50 hover:text-muted-foreground flex items-center gap-1 text-[10px]"
-                        >
-                          {copiedId === msg.id ? <Check className="w-3 h-3 text-neon-green" /> : <Copy className="w-3 h-3" />}
-                          {copiedId === msg.id ? 'Copied' : 'Copy'}
-                        </button>
+                      {/* Footer: Minimalistic JEV Route badge & Copy button */}
+                      {msg.role === 'assistant' && (
+                        <div className="flex items-center gap-2 mt-1 ml-1">
+                          {/* Minimalistic Route Indicator without prefix icons */}
+                          {msg.routing?.templates && msg.routing.templates.length > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider bg-neon-cyan/8 border border-neon-cyan/25 text-neon-cyan/80 shadow-[0_0_8px_rgba(0,243,255,0.08)]"
+                              title={`Routing Source: ${msg.routing.source || 'jev'} | Active Templates: ${msg.routing.templates.join(', ')}`}
+                            >
+                              <span className="opacity-70 text-[8px] font-sans">
+                                {msg.routing.jev_invoked ? 'JEV ROUTE:' : 'PROTOCOL:'}
+                              </span>
+                              <span className="font-semibold text-foreground/90">
+                                {msg.routing.templates.filter(t => t !== 'core').join(' + ').toUpperCase() || 'CORE'}
+                              </span>
+                            </span>
+                          )}
+
+                          {/* Copy button */}
+                          {!msg.isStreaming && msg.content && (
+                            <button
+                              onClick={() => handleCopy(msg.id, msg.content)}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground/50 hover:text-muted-foreground flex items-center gap-1 text-[10px] cursor-pointer"
+                              title="Copy response"
+                            >
+                              {copiedId === msg.id ? <Check className="w-3 h-3 text-neon-green" /> : <Copy className="w-3 h-3" />}
+                              {copiedId === msg.id ? 'Copied' : 'Copy'}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </motion.div>
@@ -1125,10 +1217,7 @@ const JarvisAI = () => {
                         }
                         disabled={isLoading}
                         rows={1}
-                        className={`w-full bg-muted/10 border ${routingMode === 'auto' || routingMode === 'explicit_templates'
-                          ? 'border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)]'
-                          : 'border-muted/25 focus:border-amber-400/50 focus:shadow-[0_0_10px_rgba(251,191,36,0.15)]'
-                          } rounded-xl px-3.5 py-2.5 text-xs text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50`}
+                        className="w-full bg-muted/10 border border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)] rounded-xl px-3.5 py-2.5 text-xs text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50"
                         style={{ minHeight: '40px', maxHeight: '120px' }}
                       />
                     </div>
@@ -1145,10 +1234,7 @@ const JarvisAI = () => {
                       <button
                         onClick={() => handleSend()}
                         disabled={!input.trim()}
-                        className={`w-10 h-10 rounded-xl ${routingMode === 'auto' || routingMode === 'explicit_templates'
-                          ? 'bg-neon-cyan/15 hover:bg-neon-cyan/25 border-neon-cyan/30 text-neon-cyan hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)]'
-                          : 'bg-amber-400/15 hover:bg-amber-400/25 border-amber-400/30 text-amber-400 hover:shadow-[0_0_15px_rgba(251,191,36,0.2)]'
-                          } border flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer`}
+                        className="w-10 h-10 rounded-xl bg-neon-cyan/15 hover:bg-neon-cyan/25 border-neon-cyan/30 text-neon-cyan hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)] border flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer"
                         title="Send Message (Shift+Enter)"
                       >
                         <Send className="w-4 h-4" />
@@ -1181,7 +1267,7 @@ const JarvisAI = () => {
         .jarvis-markdown .jarvis-p:last-child { margin-bottom: 0; }
         .jarvis-markdown .jarvis-h1 { font-size: 1.1em; font-weight: 700; margin: 0.6em 0 0.3em; color: hsl(var(--foreground)); font-family: monospace; }
         .jarvis-markdown .jarvis-h2 { font-size: 1em; font-weight: 700; margin: 0.5em 0 0.25em; color: hsl(185, 100%, 60%); font-family: monospace; }
-        .jarvis-markdown .jarvis-h3 { font-size: 0.95em; font-weight: 600; margin: 0.4em 0 0.2em; color: hsl(270, 100%, 75%); }
+        .jarvis-markdown .jarvis-h3 { font-size: 0.95em; font-weight: 600; margin: 0.4em 0 0.2em; color: hsl(185, 90%, 70%); }
         .jarvis-markdown .jarvis-li { margin-left: 1.2em; list-style-type: disc; margin-bottom: 0.25em; }
         .jarvis-markdown .jarvis-li-num { list-style-type: decimal; }
         .jarvis-markdown .jarvis-code-block { background: hsl(230,20%,8%); border: 1px solid hsl(215,20%,20%); border-radius: 8px; padding: 0.75em 1em; font-size: 0.85em; overflow-x: auto; margin: 0.5em 0; white-space: pre-wrap; }

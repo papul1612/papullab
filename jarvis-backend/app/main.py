@@ -329,6 +329,9 @@ async def chat_stream_endpoint(payload: ChatRequest):
                 f"templates={routing.templates}, jev_invoked={routing.jev_invoked}"
             )
 
+            # Emit routing metadata event to frontend for minimalistic routing badge
+            yield f"data: {json.dumps({'routing': {'source': routing.routing_source, 'templates': routing.templates, 'jev_invoked': routing.jev_invoked}})}\n\n"
+
             system_msg = build_system_prompt(state, templates=routing.templates)
             conversation = [system_msg] + langchain_messages
 
