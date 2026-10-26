@@ -286,9 +286,7 @@ const MindCapture = () => {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-foreground">{entry.content}</p>
                   <div className="flex items-center flex-wrap gap-2.5 mt-2.5">
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${categoryConfig[entry.category].bg} ${categoryConfig[entry.category].color} border ${categoryConfig[entry.category].border}`}>
-                      {entry.category}
-                    </span>
+
 
                     {/* JEV Noul (is_actionable) decision badge */}
                     {entry.isActionable !== undefined && (
@@ -304,13 +302,13 @@ const MindCapture = () => {
                       </span>
                     )}
 
-                    {/* JEV AI decision source chip */}
+                    {/* Leo AI decision source chip */}
                     {entry.decisionSource === 'jev' && (
                       <span
-                        className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 font-mono tracking-wider"
-                        title={`JEV AI decision (Confidence: ${Math.round((entry.confidence ?? 0.8) * 100)}%)`}
+                        className="text-[11px] px-2 py-0.5 rounded-full border flex items-center gap-1 font-mono bg-muted/30 text-muted-foreground border-glass-border"
+                        title={`Leo AI decision (Confidence: ${Math.round((entry.confidence ?? 0.8) * 100)}%)`}
                       >
-                        JEV
+                        Leo
                       </span>
                     )}
 
