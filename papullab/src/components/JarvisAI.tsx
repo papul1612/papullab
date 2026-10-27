@@ -80,29 +80,170 @@ function FuturisticBotIcon({ className = "w-4 h-4" }: { className?: string }) {
 // ─── Simple Markdown Renderer ──────────────────────────────────────────────────
 
 function renderMarkdown(text: string): string {
-  return text
-    // Code blocks
-    .replace(/```[\w]*\n?([\s\S]*?)```/g, '<pre class="jarvis-code-block"><code>$1</code></pre>')
-    // Inline code
-    .replace(/`([^`]+)`/g, '<code class="jarvis-inline-code">$1</code>')
-    // Bold
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    // Italic
-    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-    // Headers
-    .replace(/^### (.+)$/gm, '<h3 class="jarvis-h3">$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2 class="jarvis-h2">$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1 class="jarvis-h1">$1</h1>')
-    // Unordered list items
-    .replace(/^[-•] (.+)$/gm, '<li class="jarvis-li">$1</li>')
-    // Numbered list items
-    .replace(/^\d+\. (.+)$/gm, '<li class="jarvis-li jarvis-li-num">$1</li>')
-    // Horizontal rules
-    .replace(/^━+$/gm, '<hr class="jarvis-hr" />')
-    // Double newlines → paragraph breaks
-    .replace(/\n\n/g, '</p><p class="jarvis-p">')
-    // Single newlines
-    .replace(/\n/g, '<br />');
+  if (!text) return '';
+
+  // 1. Normalize line endings
+  let raw = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  // 2. Extract closed code blocks first to protect them from downstream regexes
+  const codeBlocks: string[] = [];
+  raw = raw.replace(/```([\w]*)\n?([\s\S]*?)```/g, (_, _lang, code) => {
+    const idx = codeBlocks.length;
+    const escaped = code
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    codeBlocks.push(`<pre class="jarvis-code-block"><code>${escaped}</code></pre>`);
+    return `@@CODE_BLOCK_${idx}@@`;
+  });
+
+  // Handle unclosed code block during active token streaming
+  raw = raw.replace(/```([\w]*)\n?([\s\S]+)$/, (_, _lang, code) => {
+    const idx = codeBlocks.length;
+    const escaped = code
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    codeBlocks.push(`<pre class="jarvis-code-block"><code>${escaped}</code></pre>`);
+    return `@@CODE_BLOCK_${idx}@@`;
+  });
+
+  // 3. Inline code
+  raw = raw.replace(/`([^`]+)`/g, (_, code) => {
+    const escaped = code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<code class="jarvis-inline-code">${escaped}</code>`;
+  });
+
+  // 4. Horizontal rules
+  raw = raw.replace(/^(?:[-*_━]){3,}$/gm, '<hr class="jarvis-hr" />');
+
+  // 5. Standalone bold lines as headers (e.g. "**What moved forward**" or "**The deciding variable**")
+  raw = raw.replace(/^\s*\*\*([^*\n]+)\*\*\s*$/gm, '<h3 class="jarvis-h3">$1</h3>');
+
+  // 6. Markdown Headings
+  raw = raw.replace(/^### (.*)$/gm, '<h3 class="jarvis-h3">$1</h3>');
+  raw = raw.replace(/^## (.*)$/gm, '<h2 class="jarvis-h2">$1</h2>');
+  raw = raw.replace(/^# (.*)$/gm, '<h1 class="jarvis-h1">$1</h1>');
+
+  // 7. Bold & Italic (inline)
+  raw = raw.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  raw = raw.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  // 8. Process lines into structured blocks (Paragraphs, Headings, Lists, Pre, HR)
+  const lines = raw.split('\n');
+  const blocks: string[] = [];
+  let currentList: { type: 'ul' | 'ol'; items: string[] } | null = null;
+  let currentParagraph: string[] = [];
+
+  function flushParagraph() {
+    if (currentParagraph.length > 0) {
+      const pText = currentParagraph.join('<br />').trim();
+      if (pText) {
+        blocks.push(`<p class="jarvis-p">${pText}</p>`);
+      }
+      currentParagraph = [];
+    }
+  }
+
+  function flushList() {
+    if (currentList) {
+      const tag = currentList.type;
+      const cls = tag === 'ul' ? 'jarvis-ul' : 'jarvis-ol';
+      const itemsHtml = currentList.items
+        .map(it => `<li class="jarvis-li">${it}</li>`)
+        .join('');
+      blocks.push(`<${tag} class="${cls}">${itemsHtml}</${tag}>`);
+      currentList = null;
+    }
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    // Empty line: boundary between blocks
+    if (!trimmed) {
+      flushParagraph();
+      // Lookahead: if the next non-empty line is another list item of the same type, keep the list open
+      let nextIsSameList = false;
+      for (let j = i + 1; j < lines.length; j++) {
+        const nextTrimmed = lines[j].trim();
+        if (!nextTrimmed) continue;
+        if (currentList?.type === 'ul' && /^[-•*]\s+/.test(nextTrimmed)) {
+          nextIsSameList = true;
+        } else if (currentList?.type === 'ol' && /^\d+\.\s+/.test(nextTrimmed)) {
+          nextIsSameList = true;
+        }
+        break;
+      }
+      if (!nextIsSameList) {
+        flushList();
+      }
+      continue;
+    }
+
+    // Code block placeholder
+    if (/^@@CODE_BLOCK_\d+@@$/.test(trimmed)) {
+      flushParagraph();
+      flushList();
+      blocks.push(trimmed);
+      continue;
+    }
+
+    // Heading or HR tags already converted
+    if (/^<(h[1-6]|hr)/i.test(trimmed)) {
+      flushParagraph();
+      flushList();
+      blocks.push(trimmed);
+      continue;
+    }
+
+    // Unordered list item: starts with - , * , • 
+    const ulMatch = line.match(/^(\s*)[-•*]\s+(.*)$/);
+    if (ulMatch) {
+      flushParagraph();
+      if (!currentList || currentList.type !== 'ul') {
+        flushList();
+        currentList = { type: 'ul', items: [] };
+      }
+      currentList.items.push(ulMatch[2].trim());
+      continue;
+    }
+
+    // Ordered list item: starts with 1. 2. etc
+    const olMatch = line.match(/^(\s*)\d+\.\s+(.*)$/);
+    if (olMatch) {
+      flushParagraph();
+      if (!currentList || currentList.type !== 'ol') {
+        flushList();
+        currentList = { type: 'ol', items: [] };
+      }
+      currentList.items.push(olMatch[2].trim());
+      continue;
+    }
+
+    // If we're inside a list and this line is a continuation of the previous list item
+    if (currentList && currentList.items.length > 0) {
+      const lastIdx = currentList.items.length - 1;
+      currentList.items[lastIdx] += ' ' + trimmed;
+      continue;
+    }
+
+    // Regular paragraph line
+    flushList();
+    currentParagraph.push(trimmed);
+  }
+
+  flushParagraph();
+  flushList();
+
+  // 9. Re-insert code blocks
+  let finalHtml = blocks.join('');
+  codeBlocks.forEach((codeHtml, idx) => {
+    finalHtml = finalHtml.replace(`@@CODE_BLOCK_${idx}@@`, codeHtml);
+  });
+
+  return finalHtml;
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -310,9 +451,15 @@ const JarvisAI = () => {
     pollBackend();
   }, [pollBackend]);
 
-  // Auto-scroll to bottom
+  // Auto-scroll ONLY when a new user prompt is submitted, letting the user freely scroll while AI responds
+  const prevMsgCountRef = useRef(messages.length);
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const isNewMessage = messages.length > prevMsgCountRef.current;
+    const lastMsg = messages[messages.length - 1];
+    if (isNewMessage && lastMsg?.role === 'user') {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+    prevMsgCountRef.current = messages.length;
   }, [messages]);
 
   // Load lab context and refresh backend health when panel opens
@@ -1121,7 +1268,7 @@ const JarvisAI = () => {
 
                     <div className={`max-w-[85%] ${msg.role === 'user' ? 'order-first' : ''}`}>
                       <div
-                        className={`rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${msg.role === 'user'
+                        className={`rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed ${msg.role === 'user'
                           ? `bg-muted/15 border ${getThemeBorderClass()} text-foreground rounded-br-sm`
                           : msg.isError
                             ? 'bg-red-500/10 border border-red-500/30 text-red-300 rounded-bl-sm'
@@ -1137,7 +1284,7 @@ const JarvisAI = () => {
                           <div
                             className="jarvis-markdown"
                             dangerouslySetInnerHTML={{
-                              __html: `<p class="jarvis-p">${renderMarkdown(msg.content)}</p>`,
+                              __html: renderMarkdown(msg.content),
                             }}
                           />
                         )}
@@ -1220,7 +1367,7 @@ const JarvisAI = () => {
                         }
                         disabled={isLoading}
                         rows={1}
-                        className="w-full bg-muted/10 border border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)] rounded-xl px-3.5 py-2.5 text-xs text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50"
+                        className="w-full bg-muted/10 border border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)] rounded-xl px-3.5 py-2.5 text-[13.5px] text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50"
                         style={{ minHeight: '40px', maxHeight: '120px' }}
                       />
                     </div>
@@ -1266,16 +1413,19 @@ const JarvisAI = () => {
 
       {/* Global CSS for markdown inside Jarvis chat */}
       <style>{`
-        .jarvis-markdown .jarvis-p { margin: 0 0 0.5em 0; }
+        .jarvis-markdown .jarvis-p { margin: 0 0 0.4em 0; line-height: 1.62; }
         .jarvis-markdown .jarvis-p:last-child { margin-bottom: 0; }
-        .jarvis-markdown .jarvis-h1 { font-size: 1.1em; font-weight: 700; margin: 0.6em 0 0.3em; color: hsl(var(--foreground)); font-family: monospace; }
-        .jarvis-markdown .jarvis-h2 { font-size: 1em; font-weight: 700; margin: 0.5em 0 0.25em; color: hsl(185, 100%, 60%); font-family: monospace; }
-        .jarvis-markdown .jarvis-h3 { font-size: 0.95em; font-weight: 600; margin: 0.4em 0 0.2em; color: hsl(185, 90%, 70%); }
-        .jarvis-markdown .jarvis-li { margin-left: 1.2em; list-style-type: disc; margin-bottom: 0.25em; }
-        .jarvis-markdown .jarvis-li-num { list-style-type: decimal; }
-        .jarvis-markdown .jarvis-code-block { background: hsl(230,20%,8%); border: 1px solid hsl(215,20%,20%); border-radius: 8px; padding: 0.75em 1em; font-size: 0.85em; overflow-x: auto; margin: 0.5em 0; white-space: pre-wrap; }
-        .jarvis-markdown .jarvis-inline-code { background: hsl(230,20%,12%); border: 1px solid hsl(215,20%,20%); border-radius: 4px; padding: 0.1em 0.4em; font-size: 0.85em; font-family: monospace; }
-        .jarvis-markdown .jarvis-hr { border: none; border-top: 1px solid hsl(215,20%,25%); margin: 0.5em 0; }
+        .jarvis-markdown .jarvis-h1 { font-size: 1.1em; font-weight: 700; margin: 0.4em 0 0.12em; color: hsl(var(--foreground)); font-family: monospace; line-height: 1.35; }
+        .jarvis-markdown .jarvis-h2 { font-size: 1.02em; font-weight: 700; margin: 0.35em 0 0.12em; color: hsl(185, 100%, 60%); font-family: monospace; line-height: 1.35; }
+        .jarvis-markdown .jarvis-h3 { font-size: 0.96em; font-weight: 600; margin: 0.35em 0 0.12em; color: hsl(185, 90%, 70%); line-height: 1.35; }
+        .jarvis-markdown .jarvis-ul, .jarvis-markdown .jarvis-ol { margin: 0.2em 0 0.4em 0; padding-left: 1.15em; }
+        .jarvis-markdown .jarvis-ul:last-child, .jarvis-markdown .jarvis-ol:last-child { margin-bottom: 0; }
+        .jarvis-markdown .jarvis-li { margin-bottom: 0.28em; line-height: 1.62; list-style-type: disc; }
+        .jarvis-markdown .jarvis-li:last-child { margin-bottom: 0; }
+        .jarvis-markdown .jarvis-ol > .jarvis-li { list-style-type: decimal; }
+        .jarvis-markdown .jarvis-code-block { background: hsl(230,20%,8%); border: 1px solid hsl(215,20%,20%); border-radius: 6px; padding: 0.55em 0.8em; font-size: 0.88em; overflow-x: auto; margin: 0.38em 0; white-space: pre-wrap; line-height: 1.5; }
+        .jarvis-markdown .jarvis-inline-code { background: hsl(230,20%,12%); border: 1px solid hsl(215,20%,20%); border-radius: 4px; padding: 0.08em 0.35em; font-size: 0.88em; font-family: monospace; }
+        .jarvis-markdown .jarvis-hr { border: none; border-top: 1px solid hsl(215,20%,25%); margin: 0.38em 0; }
       `}</style>
     </>
   );
