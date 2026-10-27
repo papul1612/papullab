@@ -20,6 +20,13 @@ import {
   Flame,
   Shield,
   Atom,
+  Pin,
+  PinOff,
+  Maximize2,
+  Minimize2,
+  Minus,
+  SquarePen,
+  GripHorizontal,
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import {
@@ -29,6 +36,52 @@ import {
   type ChatMessage,
   type BackendHealth,
 } from '@/lib/ai';
+import mermaid from 'mermaid';
+
+mermaid.initialize({
+  startOnLoad: false,
+  theme: 'base',
+  themeVariables: {
+    darkMode: true,
+    fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+    fontSize: '11px',
+    textColor: '#ffffff',
+
+    // Main nodes
+    primaryColor: '#0a192f',
+    primaryTextColor: '#ffffff',
+    primaryBorderColor: '#00f3ff',
+
+    // Lines & Arrows
+    lineColor: '#00f3ff',
+    edgeLabelBackground: '#040d1a',
+
+    // Subgraphs / Clusters
+    clusterBkg: '#061120',
+    clusterBorder: '#00f3ff',
+    titleColor: '#00f3ff',
+
+    // Alt nodes
+    secondaryColor: '#101d36',
+    secondaryTextColor: '#ffffff',
+    secondaryBorderColor: '#38bdf8',
+
+    tertiaryColor: '#171126',
+    tertiaryTextColor: '#ffffff',
+    tertiaryBorderColor: '#a855f7',
+
+    nodeTextColor: '#ffffff',
+  },
+  flowchart: {
+    htmlLabels: true,
+    curve: 'basis',
+    useMaxWidth: true,
+    padding: 8,
+    nodeSpacing: 25,
+    rankSpacing: 25,
+  },
+  securityLevel: 'loose',
+});
 
 // ─── Futuristic Cybernetic Brain / Neural Synapse Icon ───────────────────────────
 
@@ -87,8 +140,16 @@ function renderMarkdown(text: string): string {
 
   // 2. Extract closed code blocks first to protect them from downstream regexes
   const codeBlocks: string[] = [];
-  raw = raw.replace(/```([\w]*)\n?([\s\S]*?)```/g, (_, _lang, code) => {
+  raw = raw.replace(/```([\w]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
+    const cleanLang = (lang || '').trim().toLowerCase();
+    if (cleanLang === 'mermaid') {
+      const encoded = encodeURIComponent(code.trim());
+      codeBlocks.push(
+        `<div class="jarvis-mermaid-container"><div class="jarvis-mermaid-header"><div class="jarvis-mermaid-header-title"><span class="jarvis-mermaid-pulse-dot"></span><span>◈ NEURAL FLOW TOPOLOGY</span></div><button type="button" class="jarvis-mermaid-expand-btn" data-mermaid-code="${encoded}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><span>EXPAND FULL VIEW</span></button></div><div class="jarvis-mermaid-block" data-mermaid="${encoded}"><div class="jarvis-mermaid-loading">Rendering flow diagram...</div></div></div>`
+      );
+      return `@@CODE_BLOCK_${idx}@@`;
+    }
     const escaped = code
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -98,8 +159,15 @@ function renderMarkdown(text: string): string {
   });
 
   // Handle unclosed code block during active token streaming
-  raw = raw.replace(/```([\w]*)\n?([\s\S]+)$/, (_, _lang, code) => {
+  raw = raw.replace(/```([\w]*)\n?([\s\S]+)$/, (_, lang, code) => {
     const idx = codeBlocks.length;
+    const cleanLang = (lang || '').trim().toLowerCase();
+    if (cleanLang === 'mermaid') {
+      codeBlocks.push(
+        `<div class="jarvis-mermaid-container"><div class="jarvis-mermaid-header animate-pulse">◈ GENERATING FLOW DIAGRAM...</div><pre class="jarvis-code-block"><code>${code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre></div>`
+      );
+      return `@@CODE_BLOCK_${idx}@@`;
+    }
     const escaped = code
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -157,9 +225,82 @@ function renderMarkdown(text: string): string {
     }
   }
 
+  function isTableSeparator(lineText: string): boolean {
+    if (!lineText) return false;
+    const t = lineText.trim();
+    return /^\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?$/.test(t);
+  }
+
+  function isPotentialTableRow(lineText: string): boolean {
+    if (!lineText) return false;
+    const t = lineText.trim();
+    if (t.includes('|')) return true;
+    if (/^I\s+.*\s+I$/.test(t) && t.includes(' I ')) return true;
+    return false;
+  }
+
+  function parseRowCells(rowText: string): string[] {
+    let cleaned = rowText.trim();
+    if (cleaned.includes('|')) {
+      if (cleaned.startsWith('|')) cleaned = cleaned.slice(1);
+      if (cleaned.endsWith('|')) cleaned = cleaned.slice(0, -1);
+      return cleaned.split('|').map(c => c.trim());
+    }
+    if (/^I\s+.*\s+I$/.test(cleaned) || (cleaned.startsWith('I ') && cleaned.endsWith(' I'))) {
+      cleaned = cleaned.replace(/^I\s+/, '').replace(/\s+I$/, '');
+      return cleaned.split(/\s+I\s+/).map(c => c.trim());
+    }
+    return [cleaned];
+  }
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
+
+    // Table block detection (header row immediately followed by delimiter row)
+    if (i + 1 < lines.length && isPotentialTableRow(trimmed) && isTableSeparator(lines[i + 1])) {
+      flushParagraph();
+      flushList();
+
+      const headerCells = parseRowCells(lines[i]);
+      const separatorCells = parseRowCells(lines[i + 1]);
+      const alignments = separatorCells.map(c => {
+        const s = c.trim();
+        if (s.startsWith(':') && s.endsWith(':')) return 'center';
+        if (s.endsWith(':')) return 'right';
+        return 'left';
+      });
+
+      const bodyRows: string[][] = [];
+      let j = i + 2;
+      while (j < lines.length) {
+        const rowLine = lines[j].trim();
+        if (!rowLine) break; // empty line terminates table
+        if (!isPotentialTableRow(rowLine)) break;
+        if (isTableSeparator(rowLine)) break;
+        bodyRows.push(parseRowCells(rowLine));
+        j++;
+      }
+
+      i = j - 1;
+
+      const thHtml = headerCells
+        .map((cell, idx) => `<th style="text-align: ${alignments[idx] || 'left'}">${cell}</th>`)
+        .join('');
+
+      const trHtml = bodyRows
+        .map(row => {
+          const tdHtml = row
+            .map((cell, idx) => `<td style="text-align: ${alignments[idx] || 'left'}">${cell}</td>`)
+            .join('');
+          return `<tr>${tdHtml}</tr>`;
+        })
+        .join('');
+
+      const tableHtml = `<div class="jarvis-table-wrapper"><table class="jarvis-table"><thead><tr>${thHtml}</tr></thead><tbody>${trHtml}</tbody></table></div>`;
+      blocks.push(tableHtml);
+      continue;
+    }
 
     // Empty line: boundary between blocks
     if (!trimmed) {
@@ -311,12 +452,448 @@ interface ChatSession {
   model?: string;
 }
 
+// ─── Fullscreen Mermaid Flow Diagram Canvas Modal ─────────────────────────────
+
+function MermaidFullscreenModal({
+  code,
+  onClose,
+}: {
+  code: string;
+  onClose: () => void;
+}) {
+  const [zoom, setZoom] = useState(0.55); // Default 55% zoom
+  const [svgHtml, setSvgHtml] = useState<string>('');
+  const [isLoading, setIsLoading] = useState(true);
+  const [isPanning, setIsPanning] = useState(false);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const startPanRef = useRef({ startX: 0, startY: 0, initialX: 0, initialY: 0 });
+  const canvasRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    const renderSvg = async () => {
+      try {
+        setIsLoading(true);
+        const id = `mermaid-modal-${Date.now()}`;
+        const { svg } = await mermaid.render(id, code);
+        if (isMounted) {
+          setSvgHtml(svg);
+          setIsLoading(false);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setIsLoading(false);
+          setSvgHtml(`<div class="text-red-400 p-4 font-mono text-xs">Error rendering diagram: ${String(err)}</div>`);
+        }
+      }
+    };
+    renderSvg();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [code, onClose]);
+
+  // Smooth Mouse Wheel Zoom In / Zoom Out
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY < 0 ? 0.05 : -0.05;
+      setZoom(z => Math.max(0.15, Math.min(3.5, Number((z + delta).toFixed(2)))));
+    };
+
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener('wheel', onWheel);
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    setIsPanning(true);
+    startPanRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      initialX: pan.x,
+      initialY: pan.y,
+    };
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!isPanning) return;
+    const dx = e.clientX - startPanRef.current.startX;
+    const dy = e.clientY - startPanRef.current.startY;
+    setPan({
+      x: startPanRef.current.initialX + dx,
+      y: startPanRef.current.initialY + dy,
+    });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    setIsPanning(false);
+    try {
+      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
+      <div className="relative w-full h-full max-w-7xl max-h-[92vh] rounded-2xl bg-black/95 border border-neon-cyan/40 shadow-[0_0_50px_rgba(0,243,255,0.25)] flex flex-col overflow-hidden">
+        {/* Holographic Header Bar */}
+        <div className="px-4 py-3 border-b border-neon-cyan/20 bg-neon-cyan/[0.04] flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-neon-cyan opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-neon-cyan" />
+            </span>
+            <span className="text-xs font-mono font-bold tracking-widest text-neon-cyan truncate">
+              ◈ NEURAL FLOW TOPOLOGY — FULL CANVAS VIEW
+            </span>
+          </div>
+
+          {/* Canvas Controls: Zoom & Close Button Only */}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center bg-muted/20 border border-neon-cyan/30 rounded-lg p-0.5 text-xs font-mono">
+              <button
+                type="button"
+                onClick={() => setZoom(z => Math.max(0.15, Number((z - 0.1).toFixed(2))))}
+                className="px-2 py-1 hover:text-neon-cyan transition-colors cursor-pointer"
+                title="Zoom Out"
+              >
+                －
+              </button>
+              <button
+                type="button"
+                onClick={() => { setZoom(0.55); setPan({ x: 0, y: 0 }); }}
+                className="px-2 py-1 text-neon-cyan hover:underline cursor-pointer min-w-[50px] text-center"
+                title="Reset to 55% Default Scale & Center"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(z => Math.min(3.5, Number((z + 0.1).toFixed(2))))}
+                className="px-2 py-1 hover:text-neon-cyan transition-colors cursor-pointer"
+                title="Zoom In"
+              >
+                ＋
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg border border-glass-border hover:border-red-400 hover:text-red-400 text-muted-foreground transition-all cursor-pointer"
+              title="Close Diagram View (Esc)"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Drag-to-Pan & Mouse-Wheel Zoom Canvas */}
+        <div
+          ref={canvasRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          className={`flex-1 overflow-hidden relative select-none flex items-center justify-center p-6 ${
+            isPanning ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+          style={{
+            backgroundImage: 'radial-gradient(rgba(0, 243, 255, 0.12) 1.2px, transparent 1.2px)',
+            backgroundSize: '24px 24px',
+          }}
+        >
+          {isLoading ? (
+            <div className="flex items-center gap-2 text-neon-cyan font-mono text-sm">
+              <span className="w-2.5 h-2.5 rounded-full bg-neon-cyan animate-ping" />
+              <span>SYNTHESIZING FLOW TOPOLOGY...</span>
+            </div>
+          ) : (
+            <div
+              className="transition-transform duration-75 ease-out jarvis-modal-svg-wrap"
+              style={{
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transformOrigin: 'center center',
+              }}
+              dangerouslySetInnerHTML={{ __html: svgHtml }}
+            />
+          )}
+
+          {/* Floating hint bottom */}
+          <div className="absolute bottom-3 left-4 px-2.5 py-1 rounded-md bg-black/75 border border-neon-cyan/20 text-[10px] font-mono text-muted-foreground/75 pointer-events-none flex items-center gap-2">
+            <span>🖱️ MOUSE SCROLL TO ZOOM</span>
+            <span>•</span>
+            <span>DRAG TO PAN</span>
+            <span>•</span>
+            <span>ESC TO CLOSE</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const JarvisAI = () => {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(() => {
+    return localStorage.getItem('jarvis-is-open') === 'true';
+  });
+  const [isPinned, setIsPinned] = useState(() => {
+    const saved = localStorage.getItem('jarvis-is-pinned');
+    return saved !== null ? saved === 'true' : true; // Default to true: stays open across navigation
+  });
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
   const [showStackDrawer, setShowStackDrawer] = useState(false);
+
+  // Resize Dimensions & Persistent Sizing State
+  const MIN_PANEL_WIDTH = 360;
+  const MIN_PANEL_HEIGHT = 420;
+  const DEFAULT_PANEL_WIDTH = 480;
+  const DEFAULT_PANEL_HEIGHT = 680;
+
+  const [panelSize, setPanelSize] = useState<{ width: number; height: number }>(() => {
+    try {
+      const raw = localStorage.getItem('jarvis-panel-size');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+          return {
+            width: Math.max(MIN_PANEL_WIDTH, Math.min(parsed.width, window.innerWidth - 32)),
+            height: Math.max(MIN_PANEL_HEIGHT, Math.min(parsed.height, window.innerHeight - 60)),
+          };
+        }
+      }
+    } catch { }
+    return { width: DEFAULT_PANEL_WIDTH, height: DEFAULT_PANEL_HEIGHT };
+  });
+
+  const [isMaximized, setIsMaximized] = useState(false);
+  const [restoreSize, setRestoreSize] = useState<{ width: number; height: number } | null>(null);
+  const [isResizing, setIsResizing] = useState(false);
+
+  // Position State: Drag to Anywhere
+  const [position, setPosition] = useState<{ x: number; y: number }>(() => {
+    try {
+      const raw = localStorage.getItem('jarvis-panel-position');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+          const maxX = Math.max(8, window.innerWidth - 360 - 8);
+          const maxY = Math.max(8, window.innerHeight - 420 - 8);
+          return {
+            x: Math.max(8, Math.min(parsed.x, maxX)),
+            y: Math.max(8, Math.min(parsed.y, maxY)),
+          };
+        }
+      }
+    } catch { }
+    const defaultX = Math.max(8, window.innerWidth - DEFAULT_PANEL_WIDTH - 24);
+    const defaultY = Math.max(8, window.innerHeight - DEFAULT_PANEL_HEIGHT - 96);
+    return { x: defaultX, y: defaultY };
+  });
+  const [isDragging, setIsDragging] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem('jarvis-is-open', String(isOpen));
+  }, [isOpen]);
+
+  useEffect(() => {
+    localStorage.setItem('jarvis-is-pinned', String(isPinned));
+  }, [isPinned]);
+
+  useEffect(() => {
+    if (!isMaximized) {
+      localStorage.setItem('jarvis-panel-size', JSON.stringify(panelSize));
+    }
+  }, [panelSize, isMaximized]);
+
+  useEffect(() => {
+    if (!isMaximized && !isDragging) {
+      localStorage.setItem('jarvis-panel-position', JSON.stringify(position));
+    }
+  }, [position, isMaximized, isDragging]);
+
+  // Keep panel within screen bounds on window resize
+  useEffect(() => {
+    const handleWindowResize = () => {
+      setPosition(prev => {
+        const maxX = Math.max(8, window.innerWidth - panelSize.width - 8);
+        const maxY = Math.max(8, window.innerHeight - panelSize.height - 8);
+        return {
+          x: Math.max(8, Math.min(prev.x, maxX)),
+          y: Math.max(8, Math.min(prev.y, maxY)),
+        };
+      });
+    };
+    window.addEventListener('resize', handleWindowResize);
+    return () => window.removeEventListener('resize', handleWindowResize);
+  }, [panelSize.width, panelSize.height]);
+
+  const activeWidth = isMaximized
+    ? Math.min(1080, window.innerWidth - 32)
+    : Math.min(panelSize.width, window.innerWidth - 32);
+
+  const activeHeight = isMaximized
+    ? Math.min(window.innerHeight - 60, 920)
+    : Math.min(panelSize.height, window.innerHeight - 60);
+
+  // Drag to Anywhere Handler (Grab by header)
+  const handleHeaderDragStart = (e: React.PointerEvent) => {
+    // Avoid initiating drag when clicking interactive elements
+    if ((e.target as HTMLElement).closest('button, input, select, textarea, [data-no-drag]')) {
+      return;
+    }
+    if (isMaximized) return;
+
+    e.preventDefault();
+    setIsDragging(true);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startPosX = position.x;
+    const startPosY = position.y;
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const deltaY = moveEvent.clientY - startY;
+
+      const maxX = Math.max(8, window.innerWidth - activeWidth - 8);
+      const maxY = Math.max(8, window.innerHeight - activeHeight - 8);
+
+      const newX = Math.max(8, Math.min(startPosX + deltaX, maxX));
+      const newY = Math.max(8, Math.min(startPosY + deltaY, maxY));
+
+      setPosition({ x: Math.round(newX), y: Math.round(newY) });
+    };
+
+    const handlePointerUp = () => {
+      setIsDragging(false);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+    };
+
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'grabbing';
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+  };
+
+  // Universal Resize Handler (All corners & edges)
+  const handleResizeStart = (
+    direction: 'nw' | 'se' | 'ne' | 'sw' | 'n' | 's' | 'e' | 'w',
+    e: React.PointerEvent
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (isMaximized) return;
+
+    setIsResizing(true);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startWidth = panelSize.width;
+    const startHeight = panelSize.height;
+    const startPosX = position.x;
+    const startPosY = position.y;
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const deltaY = moveEvent.clientY - startY;
+
+      let newWidth = startWidth;
+      let newHeight = startHeight;
+      let newPosX = startPosX;
+      let newPosY = startPosY;
+
+      // Horizontal adjustments
+      if (direction === 'e' || direction === 'se' || direction === 'ne') {
+        const maxWidth = Math.max(MIN_PANEL_WIDTH, window.innerWidth - startPosX - 8);
+        newWidth = Math.max(MIN_PANEL_WIDTH, Math.min(startWidth + deltaX, maxWidth));
+      } else if (direction === 'w' || direction === 'sw' || direction === 'nw') {
+        const potentialWidth = startWidth - deltaX;
+        const boundedWidth = Math.max(MIN_PANEL_WIDTH, Math.min(potentialWidth, startPosX + startWidth - 8));
+        newWidth = boundedWidth;
+        newPosX = startPosX + (startWidth - boundedWidth);
+      }
+
+      // Vertical adjustments
+      if (direction === 's' || direction === 'se' || direction === 'sw') {
+        const maxHeight = Math.max(MIN_PANEL_HEIGHT, window.innerHeight - startPosY - 8);
+        newHeight = Math.max(MIN_PANEL_HEIGHT, Math.min(startHeight + deltaY, maxHeight));
+      } else if (direction === 'n' || direction === 'ne' || direction === 'nw') {
+        const potentialHeight = startHeight - deltaY;
+        const boundedHeight = Math.max(MIN_PANEL_HEIGHT, Math.min(potentialHeight, startPosY + startHeight - 8));
+        newHeight = boundedHeight;
+        newPosY = startPosY + (startHeight - boundedHeight);
+      }
+
+      setPanelSize({ width: Math.round(newWidth), height: Math.round(newHeight) });
+      setPosition({ x: Math.round(newPosX), y: Math.round(newPosY) });
+    };
+
+    const handlePointerUp = () => {
+      setIsResizing(false);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+    };
+
+    document.body.style.userSelect = 'none';
+    if (direction === 'nw' || direction === 'se') document.body.style.cursor = 'nwse-resize';
+    else if (direction === 'ne' || direction === 'sw') document.body.style.cursor = 'nesw-resize';
+    else if (direction === 'n' || direction === 's') document.body.style.cursor = 'ns-resize';
+    else if (direction === 'e' || direction === 'w') document.body.style.cursor = 'ew-resize';
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+  };
+
+  const handleIncreaseSize = () => {
+    if (isMaximized) return;
+    const maxWidth = Math.max(MIN_PANEL_WIDTH, window.innerWidth - 32);
+    const maxHeight = Math.max(MIN_PANEL_HEIGHT, window.innerHeight - 60);
+    setPanelSize(prev => ({
+      width: Math.min(prev.width + 60, maxWidth),
+      height: Math.min(prev.height + 60, maxHeight),
+    }));
+  };
+
+  const handleDecreaseSize = () => {
+    if (isMaximized) {
+      setIsMaximized(false);
+      return;
+    }
+    setPanelSize(prev => ({
+      width: Math.max(prev.width - 60, MIN_PANEL_WIDTH),
+      height: Math.max(prev.height - 60, MIN_PANEL_HEIGHT),
+    }));
+  };
+
+  const handleToggleMaximize = () => {
+    if (isMaximized) {
+      setIsMaximized(false);
+      if (restoreSize) {
+        setPanelSize(restoreSize);
+      }
+    } else {
+      setRestoreSize(panelSize);
+      setIsMaximized(true);
+    }
+  };
 
   // Routing Mode & Explicit Template Stack State
   const [routingMode, setRoutingMode] = useState<RoutingMode>(() => {
@@ -391,11 +968,39 @@ const JarvisAI = () => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [labContextLoaded, setLabContextLoaded] = useState(false);
   const [backendStatus, setBackendStatus] = useState<BackendHealth | null>(null);
+  const [expandedMermaidCode, setExpandedMermaidCode] = useState<string | null>(null);
+
+  const handleChatAreaClick = useCallback((e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    const btn = target.closest<HTMLElement>('.jarvis-mermaid-expand-btn, .jarvis-mermaid-overlay-btn');
+    if (btn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const code = decodeURIComponent(btn.getAttribute('data-mermaid-code') || '');
+      if (code) {
+        setExpandedMermaidCode(code);
+      }
+    }
+  }, []);
 
   const labContextRef = useRef<any>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = messagesContainerRef.current;
+    if (el) {
+      if (behavior === 'smooth') {
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+    } else {
+      messagesEndRef.current?.scrollIntoView({ behavior });
+    }
+  }, []);
 
   // Active session and its messages
   const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0];
@@ -451,16 +1056,60 @@ const JarvisAI = () => {
     pollBackend();
   }, [pollBackend]);
 
-  // Auto-scroll ONLY when a new user prompt is submitted, letting the user freely scroll while AI responds
+  // When chat window is opened or active session changes, show from bottom
+  useEffect(() => {
+    if (isOpen) {
+      scrollToBottom('auto');
+      const t1 = setTimeout(() => scrollToBottom('auto'), 40);
+      const t2 = setTimeout(() => scrollToBottom('auto'), 120);
+      const t3 = setTimeout(() => scrollToBottom('auto'), 260);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+        clearTimeout(t3);
+      };
+    }
+  }, [isOpen, activeSessionId, scrollToBottom]);
+
+  // Auto-scroll smoothly when a new user prompt is submitted
   const prevMsgCountRef = useRef(messages.length);
   useEffect(() => {
-    const isNewMessage = messages.length > prevMsgCountRef.current;
-    const lastMsg = messages[messages.length - 1];
-    if (isNewMessage && lastMsg?.role === 'user') {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const newMessages = messages.slice(prevMsgCountRef.current);
+    const hasNewUserMsg = newMessages.some(m => m.role === 'user');
+    if (hasNewUserMsg) {
+      scrollToBottom('smooth');
+      const timer1 = setTimeout(() => scrollToBottom('smooth'), 50);
+      const timer2 = setTimeout(() => scrollToBottom('smooth'), 160);
+      prevMsgCountRef.current = messages.length;
+      return () => {
+        clearTimeout(timer1);
+        clearTimeout(timer2);
+      };
     }
     prevMsgCountRef.current = messages.length;
-  }, [messages]);
+  }, [messages, scrollToBottom]);
+
+  // Dynamically render Mermaid diagrams whenever messages update
+  useEffect(() => {
+    const containers = document.querySelectorAll<HTMLElement>(
+      '.jarvis-mermaid-block[data-mermaid]:not([data-processed="true"])'
+    );
+    if (containers.length === 0) return;
+
+    containers.forEach(async (el, idx) => {
+      const code = decodeURIComponent(el.getAttribute('data-mermaid') || '');
+      if (!code) return;
+      el.setAttribute('data-processed', 'true');
+      try {
+        const id = `mermaid-svg-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 5)}`;
+        const { svg } = await mermaid.render(id, code);
+        el.innerHTML = svg;
+      } catch (err) {
+        console.warn('Mermaid render error:', err);
+        el.innerHTML = `<pre class="jarvis-code-block"><code class="text-xs text-neon-cyan/70">${code.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</code></pre>`;
+      }
+    });
+  }, [messages, scrollToBottom]);
 
   // Load lab context and refresh backend health when panel opens
   useEffect(() => {
@@ -559,6 +1208,10 @@ const JarvisAI = () => {
     updateActiveMessages(prev => [...prev, userMessage, thinkingMessage]);
     setInput('');
     setIsLoading(true);
+    // Smoothly scroll down immediately when the user sends a message
+    scrollToBottom('smooth');
+    setTimeout(() => scrollToBottom('smooth'), 50);
+    setTimeout(() => scrollToBottom('smooth'), 150);
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -668,6 +1321,7 @@ const JarvisAI = () => {
   const handleOpen = () => {
     setIsOpen(true);
     if (!labContextLoaded) loadLabContext();
+    scrollToBottom('auto');
   };
 
   return (
@@ -675,11 +1329,17 @@ const JarvisAI = () => {
       {/* Floating Trigger Button */}
       <motion.button
         id="jarvis-ai-trigger"
-        onClick={handleOpen}
+        onClick={() => {
+          if (isOpen) {
+            setIsOpen(false);
+          } else {
+            handleOpen();
+          }
+        }}
         whileHover={{ scale: 1.08 }}
         whileTap={{ scale: 0.94 }}
         className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-2xl bg-gradient-to-br from-neon-cyan/20 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center shadow-[0_0_30px_hsl(185,100%,50%,0.2)] hover:shadow-[0_0_40px_hsl(185,100%,50%,0.35)] transition-all duration-300 group backdrop-blur-xl"
-        title="Open Jarvis AI"
+        title={isOpen ? "Minimize / Close Jarvis AI" : "Open Jarvis AI"}
       >
         <div className="absolute inset-0 rounded-2xl border border-neon-cyan/20 animate-ping opacity-40" style={{ animationDuration: '2.5s' }} />
         <Sparkles className="w-6 h-6 text-neon-cyan drop-shadow-[0_0_8px_hsl(185,100%,50%)] group-hover:scale-110 transition-transform" />
@@ -692,96 +1352,268 @@ const JarvisAI = () => {
       <AnimatePresence>
         {isOpen && (
           <>
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[60] bg-black/20 backdrop-blur-[2px]"
-              onClick={() => setIsOpen(false)}
-            />
+            {/* Backdrop: Only shown if UNPINNED (modal mode). When PINNED, backdrop is disabled so user can interact with the app and navigate freely */}
+            {!isPinned && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[60] bg-black/20 backdrop-blur-[2px]"
+                onClick={() => setIsOpen(false)}
+              />
+            )}
 
             {/* Panel */}
             <motion.div
               id="jarvis-ai-panel"
-              initial={{ opacity: 0, x: 40, scale: 0.96 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 40, scale: 0.96 }}
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed right-6 bottom-24 z-[70] w-[460px] max-h-[82vh] flex flex-col rounded-2xl overflow-hidden"
+              className="fixed z-[70] flex flex-col rounded-2xl shadow-2xl"
               style={{
+                left: isMaximized ? '16px' : `${position.x}px`,
+                top: isMaximized ? '16px' : `${position.y}px`,
+                width: `${activeWidth}px`,
+                height: `${activeHeight}px`,
+                maxWidth: isMaximized ? 'calc(100vw - 32px)' : 'calc(100vw - 16px)',
+                maxHeight: isMaximized ? 'calc(100vh - 32px)' : 'calc(100vh - 16px)',
                 background: 'hsl(var(--background) / 0.95)',
                 backdropFilter: 'blur(24px)',
                 border: '1px solid hsl(185, 100%, 50%, 0.25)',
                 boxShadow: '0 0 60px hsl(185, 100%, 50%, 0.1), 0 25px 50px -12px rgba(0,0,0,0.5)',
+                transition: isResizing || isDragging ? 'none' : 'width 0.2s cubic-bezier(0.16, 1, 0.3, 1), height 0.2s cubic-bezier(0.16, 1, 0.3, 1), left 0.2s ease, top 0.2s ease',
               }}
             >
-              {/* Header */}
-              <div className="flex items-center gap-3 px-4 py-3 border-b border-neon-cyan/15 flex-shrink-0">
-                <div className="relative">
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-neon-cyan/25 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center shadow-[0_0_12px_rgba(0,243,255,0.25)]">
-                    <FuturisticBotIcon className="w-4 h-4 text-neon-cyan" />
+              {/* Drag to Resize Handles on Outer Perimeter - Placed outside so they NEVER collide with inner scrollbar */}
+              {!isMaximized && (
+                <>
+                  {/* Top-Left Corner (NW) */}
+                  <div
+                    onPointerDown={e => handleResizeStart('nw', e)}
+                    className="absolute -top-1.5 -left-1.5 w-5 h-5 z-40 cursor-nwse-resize group flex items-center justify-center select-none"
+                    title={`Drag to resize (${activeWidth} × ${activeHeight})`}
+                  >
+                    <div className="w-3 h-3 border-t-2 border-l-2 border-neon-cyan/40 group-hover:border-neon-cyan group-hover:shadow-[0_0_8px_rgba(0,243,255,0.8)] rounded-tl-sm transition-all" />
                   </div>
-                  <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-background ${backendStatus?.online ? 'bg-neon-green shadow-[0_0_6px_rgba(34,197,94,0.6)]' : 'bg-red-500'}`} />
+
+                  {/* Top-Right Corner (NE) */}
+                  <div
+                    onPointerDown={e => handleResizeStart('ne', e)}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 z-40 cursor-nesw-resize group flex items-center justify-center select-none"
+                    title={`Drag to resize (${activeWidth} × ${activeHeight})`}
+                  >
+                    <div className="w-3 h-3 border-t-2 border-r-2 border-neon-cyan/40 group-hover:border-neon-cyan group-hover:shadow-[0_0_8px_rgba(0,243,255,0.8)] rounded-tr-sm transition-all" />
+                  </div>
+
+                  {/* Bottom-Right Corner (SE) */}
+                  <div
+                    onPointerDown={e => handleResizeStart('se', e)}
+                    className="absolute -bottom-1.5 -right-1.5 w-5 h-5 z-40 cursor-nwse-resize group flex items-center justify-center select-none"
+                    title={`Drag to resize (${activeWidth} × ${activeHeight})`}
+                  >
+                    <div className="w-3 h-3 border-b-2 border-r-2 border-neon-cyan/40 group-hover:border-neon-cyan group-hover:shadow-[0_0_8px_rgba(0,243,255,0.8)] rounded-br-sm transition-all" />
+                  </div>
+
+                  {/* Bottom-Left Corner (SW) */}
+                  <div
+                    onPointerDown={e => handleResizeStart('sw', e)}
+                    className="absolute -bottom-1.5 -left-1.5 w-5 h-5 z-40 cursor-nesw-resize group flex items-center justify-center select-none"
+                    title={`Drag to resize (${activeWidth} × ${activeHeight})`}
+                  >
+                    <div className="w-3 h-3 border-b-2 border-l-2 border-neon-cyan/40 group-hover:border-neon-cyan group-hover:shadow-[0_0_8px_rgba(0,243,255,0.8)] rounded-bl-sm transition-all" />
+                  </div>
+
+                  {/* Edge Handles - Outer Straddle so they NEVER collide with inner scrollbar */}
+                  <div onPointerDown={e => handleResizeStart('n', e)} className="absolute -top-1.5 left-6 right-6 h-3 z-30 cursor-ns-resize group select-none"><div className="w-full h-0.5 group-hover:bg-neon-cyan/50 transition-colors" /></div>
+                  <div onPointerDown={e => handleResizeStart('s', e)} className="absolute -bottom-1.5 left-6 right-6 h-3 z-30 cursor-ns-resize group select-none"><div className="w-full h-0.5 mt-auto group-hover:bg-neon-cyan/50 transition-colors" /></div>
+                  <div onPointerDown={e => handleResizeStart('w', e)} className="absolute top-6 -left-1.5 bottom-6 w-3 z-30 cursor-ew-resize group select-none"><div className="w-0.5 h-full group-hover:bg-neon-cyan/50 transition-colors" /></div>
+                  <div onPointerDown={e => handleResizeStart('e', e)} className="absolute top-6 -right-1.5 bottom-6 w-3 z-30 cursor-ew-resize group select-none"><div className="w-0.5 h-full ml-auto group-hover:bg-neon-cyan/50 transition-colors" /></div>
+                </>
+              )}
+
+              {/* Holographic Size HUD Pill while resizing */}
+              {isResizing && (
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-50 px-2.5 py-0.5 rounded-full bg-black/90 border border-neon-cyan/60 text-[10px] font-mono text-neon-cyan shadow-[0_0_15px_rgba(0,243,255,0.5)] pointer-events-none animate-pulse">
+                  {activeWidth} × {activeHeight} PX
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <span className="text-sm font-bold text-foreground font-display tracking-wider">JARVIS</span>
+              )}
+
+              {/* Inner Clip Container: Clips header, messages & input to the rounded corners */}
+              <div className="relative w-full h-full flex flex-col rounded-2xl overflow-hidden">
+                {/* Header: Draggable zone with 2 cleanly auto-aligned rows */}
+              <div
+                onPointerDown={handleHeaderDragStart}
+                className={`px-3.5 pt-2.5 pb-2 border-b border-neon-cyan/15 flex-shrink-0 select-none transition-colors ${isDragging ? 'cursor-grabbing bg-neon-cyan/[0.08]' : 'cursor-grab bg-muted/[0.08]'
+                  }`}
+                title="Click and drag to move JARVIS anywhere on the screen"
+              >
+                {/* Row 1: Brand Title (Left) & Action Buttons (Right) - Never Collides */}
+                <div className="flex items-center justify-between gap-2">
+                  {/* Left: Futuristic Bot Icon + Title + Drag Grip Indicator */}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="relative flex-shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-neon-cyan/25 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center shadow-[0_0_10px_rgba(0,243,255,0.25)]">
+                        <FuturisticBotIcon className="w-3.5 h-3.5 text-neon-cyan" />
+                      </div>
+                      <div className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-background ${backendStatus?.online ? 'bg-neon-green shadow-[0_0_6px_rgba(34,197,94,0.6)]' : 'bg-red-500'}`} />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-sm font-bold text-foreground font-display tracking-wider">JARVIS</span>
+                      <div className="flex items-center text-muted-foreground/35 hover:text-neon-cyan transition-colors" title="Drag to move JARVIS">
+                        <GripHorizontal className="w-3.5 h-3.5" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Header Action Buttons (Pinned, Size, Sessions, New, Clear, Close) */}
+                  <div className="flex items-center gap-1 flex-shrink-0" data-no-drag>
+                    {/* Pin / Stay Open across all navigation in Papul Lab */}
+                    <button
+                      onClick={() => setIsPinned(p => !p)}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${isPinned
+                        ? 'text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.3)]'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                        }`}
+                      title={
+                        isPinned
+                          ? 'HUD Pinned: Stays open constantly across all Papul Lab navigation (Click to unpin)'
+                          : 'Unpinned: Click to keep Jarvis constantly open across navigation'
+                      }
+                    >
+                      {isPinned ? <Pin className="w-3.5 h-3.5 text-neon-cyan rotate-45" /> : <PinOff className="w-3.5 h-3.5" />}
+                    </button>
+
+                    {/* Decrease Size */}
+                    <button
+                      onClick={handleDecreaseSize}
+                      disabled={isMaximized || (panelSize.width <= MIN_PANEL_WIDTH && panelSize.height <= MIN_PANEL_HEIGHT)}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                      title={`Decrease Size (${activeWidth} × ${activeHeight})`}
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* Increase Size */}
+                    <button
+                      onClick={handleIncreaseSize}
+                      disabled={isMaximized}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                      title={`Increase Size (${activeWidth} × ${activeHeight})`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* Maximize / Restore Toggle */}
+                    <button
+                      onClick={handleToggleMaximize}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${isMaximized
+                        ? 'text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 shadow-[0_0_8px_rgba(0,243,255,0.25)]'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                        }`}
+                      title={isMaximized ? 'Restore Previous Size' : 'Maximize Jarvis Window'}
+                    >
+                      {isMaximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    </button>
+
+                    {/* Custom Prompt Stack (Full Control - Priority 1) - Hidden to prevent overlap */}
+                    <button
+                      onClick={toggleStackDrawer}
+                      className={`hidden w-7 h-7 rounded-lg items-center justify-center transition-all cursor-pointer ${routingMode === 'explicit_templates'
+                        ? 'text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.3)]'
+                        : showStackDrawer
+                          ? 'text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/30'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                        }`}
+                      title={
+                        routingMode === 'explicit_templates'
+                          ? `Neural Protocols Active (${explicitTemplates.length}) - Click to configure`
+                          : 'JARVIS Neural Protocols'
+                      }
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* Sessions switcher toggle */}
+                    <button
+                      onClick={toggleSessionsDrawer}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors cursor-pointer ${showSessionsDrawer ? 'text-neon-cyan bg-neon-cyan/10' : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      title="Chat Sessions"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* New chat */}
+                    <button
+                      onClick={handleNewChat}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
+                      title="Start New Chat Session"
+                    >
+                      <SquarePen className="w-3.5 h-3.5" />
+                    </button>
+
+                    {messages.length > 0 && (
+                      <button
+                        onClick={handleClearChat}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
+                        title="Clear current chat"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => {
+                        setIsOpen(false);
+                        setShowStackDrawer(false);
+                        setShowSessionsDrawer(false);
+                        setShowRoutingMenu(false);
+                      }}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
+                      title="Close Jarvis"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row 2: Status Badges, Model & Protocol Selectors - Wraps Cleanly at Small Sizes */}
+                <div className="flex items-center justify-between gap-1.5 mt-2 flex-wrap" data-no-drag>
+                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                    {/* LangGraph Core Badge */}
                     {backendStatus?.online ? (
                       <span
-                        className="text-[9px] tech-readout text-neon-green bg-neon-green/10 border border-neon-green/30 px-1.5 py-0.5 rounded flex items-center gap-1 flex-shrink-0"
+                        className="text-[8.5px] tech-readout text-neon-green bg-neon-green/10 border border-neon-green/30 px-1.5 py-0.5 rounded flex items-center gap-1 flex-shrink-0"
                         title={`Python LangGraph Core Connected (${backendStatus.provider?.toUpperCase()} - ${backendStatus.model})`}
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-neon-green animate-pulse" />
-                        LANGGRAPH CORE
+                        LANGGRAPH
                       </span>
                     ) : (
-                      <span className="text-[9px] tech-readout text-muted-foreground/60 bg-muted/20 px-1.5 py-0.5 rounded flex-shrink-0">
+                      <span className="text-[8.5px] tech-readout text-muted-foreground/60 bg-muted/20 px-1.5 py-0.5 rounded flex-shrink-0">
                         OFFLINE
                       </span>
                     )}
-                  </div>
 
-                  {/* Badges in horizontal line: Model Badge + Routing Mode Selector */}
-                  <div className="flex items-center gap-1.5 flex-nowrap">
-                    {/* Active Model Badge (Iron Man Hot-Rod Red & Gold Armor Spec) */}
+                    {/* Active Model Badge */}
                     {backendStatus?.online && backendStatus.model && (
                       <span
-                        className="text-[9px] tech-readout text-red-400 bg-red-950/40 border border-red-500/50 shadow-[0_0_8px_rgba(239,68,68,0.25)] px-1.5 py-0.5 rounded flex items-center gap-1 font-mono tracking-wider flex-shrink-0"
+                        className="text-[8.5px] tech-readout text-red-400 bg-red-950/40 border border-red-500/50 shadow-[0_0_8px_rgba(239,68,68,0.25)] px-1.5 py-0.5 rounded flex items-center gap-1 font-mono tracking-wider flex-shrink-0"
                         title="Model configured in backend .env (Iron Man Armor Spec)"
                       >
-                        {/* Authentic Iron Man Arc Reactor Heart Icon from Reference */}
                         <svg className="w-2.5 h-2.5 flex-shrink-0 animate-pulse drop-shadow-[0_0_6px_rgba(0,243,255,0.8)]" viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          {/* Outer reactor rim / coil ring in cyan */}
                           <circle cx="12" cy="12" r="10" stroke="#00f3ff" strokeOpacity="0.9" />
                           <circle cx="12" cy="12" r="7.5" stroke="#38bdf8" strokeOpacity="0.6" strokeWidth="1" />
-                          {/* Radial power channels in deep arc blue */}
                           <path d="M12 2v2.5" stroke="#00f3ff" />
                           <path d="M12 19.5v2.5" stroke="#00f3ff" />
                           <path d="M2 12h2.5" stroke="#00f3ff" />
                           <path d="M19.5 12h2.5" stroke="#00f3ff" />
-                          <path d="m4.93 4.93 1.8 1.8" stroke="#00f3ff" />
-                          <path d="m17.27 17.27 1.8 1.8" stroke="#00f3ff" />
-                          <path d="m4.93 19.07 1.8-1.8" stroke="#00f3ff" />
-                          <path d="m17.27 6.73 1.8-1.8" stroke="#00f3ff" />
-                          {/* Outer core triangle in glowing electric cyan */}
-                          <polygon
-                            points="12,18 6.8,8.2 17.2,8.2"
-                            stroke="#00f3ff"
-                            strokeWidth="1.6"
-                            fill="#0891b2"
-                            fillOpacity="0.4"
-                          />
-                          {/* High-intensity pure white energy core */}
-                          <polygon
-                            points="12,15.5 8.2,8.8 15.8,8.8"
-                            stroke="#ffffff"
-                            strokeWidth="1.2"
-                            fill="#ffffff"
-                            fillOpacity="0.95"
-                          />
+                          <polygon points="12,18 6.8,8.2 17.2,8.2" stroke="#00f3ff" strokeWidth="1.6" fill="#0891b2" fillOpacity="0.4" />
+                          <polygon points="12,15.5 8.2,8.8 15.8,8.8" stroke="#ffffff" strokeWidth="1.2" fill="#ffffff" fillOpacity="0.95" />
                         </svg>
-                        <span className="font-semibold text-red-400">{backendStatus.model.toUpperCase()}</span>
+                        <span className="font-semibold text-red-400 truncate max-w-[120px]">{backendStatus.model.toUpperCase()}</span>
                       </span>
                     )}
 
@@ -794,7 +1626,7 @@ const JarvisAI = () => {
                           setShowStackDrawer(false);
                           setShowSessionsDrawer(false);
                         }}
-                        className="text-[9px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50 shadow-[0_0_8px_rgba(0,243,255,0.12)] flex-shrink-0"
+                        className="text-[8.5px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50 shadow-[0_0_8px_rgba(0,243,255,0.12)] flex-shrink-0"
                         title="Routing Mode: Click to switch between Auto (JEV), Specialized Modes, or Custom Stack"
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-pulse" />
@@ -808,7 +1640,7 @@ const JarvisAI = () => {
                         <ChevronDown className="w-2.5 h-2.5 opacity-70 text-neon-cyan" />
                       </button>
 
-                      {/* Stark Directives Hologram Menu (Anchored to right of button to avoid clipping) */}
+                      {/* Stark Directives Hologram Menu */}
                       <AnimatePresence>
                         {showRoutingMenu && (
                           <>
@@ -821,12 +1653,10 @@ const JarvisAI = () => {
                               animate={{ opacity: 1, scale: 1, y: 0 }}
                               exit={{ opacity: 0, scale: 0.94, y: -6 }}
                               transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-                              className="absolute left-0 sm:left-auto sm:right-[-80px] top-full mt-1.5 w-[330px] rounded-xl bg-black/95 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs z-50"
+                              className="absolute left-0 sm:left-auto sm:right-[-40px] top-full mt-1.5 w-[330px] rounded-xl bg-black/95 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs z-50"
                             >
-                              {/* Holographic HUD Top Glow */}
                               <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-neon-cyan to-transparent opacity-80" />
 
-                              {/* Hologram Header */}
                               <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between border-b border-neon-cyan/20 bg-neon-cyan/[0.04]">
                                 <div className="flex items-center gap-2">
                                   <span className="relative flex h-2 w-2">
@@ -851,7 +1681,6 @@ const JarvisAI = () => {
                                 </div>
                               </div>
 
-                              {/* 2-Column Hologram Directives Grid */}
                               <div className="p-3 space-y-2">
                                 <div className="grid grid-cols-2 gap-1.5">
                                   {ROUTING_MODES.map(m => {
@@ -884,7 +1713,6 @@ const JarvisAI = () => {
                                   })}
                                 </div>
 
-                                {/* Neural Protocol Matrix Link Footer */}
                                 <div className="pt-1.5 border-t border-neon-cyan/20">
                                   <button
                                     type="button"
@@ -915,73 +1743,13 @@ const JarvisAI = () => {
                       </AnimatePresence>
                     </div>
                   </div>
-                  <p className="text-[10px] text-muted-foreground tech-readout truncate mt-0.5">
+
+                  {/* Lab context telemetry readout */}
+                  <p className="text-[9.5px] text-muted-foreground/60 tech-readout truncate ml-auto">
                     {labContextLoaded
-                      ? `${labContextRef.current?.projects?.length ?? 0} proj • ${labContextRef.current?.captures?.length ?? 0} cap • ${labContextRef.current?.experiments?.length ?? 0} exp loaded`
-                      : 'Loading lab context...'}
+                      ? `${labContextRef.current?.projects?.length ?? 0} proj • ${labContextRef.current?.captures?.length ?? 0} cap`
+                      : 'Loading lab...'}
                   </p>
-                </div>
-
-                {/* Header Action Buttons */}
-                <div className="flex items-center gap-1">
-                  {/* Custom Prompt Stack (Full Control - Priority 1) - Hidden to prevent overlap */}
-                  <button
-                    onClick={toggleStackDrawer}
-                    className={`hidden w-7 h-7 rounded-lg items-center justify-center transition-all cursor-pointer ${routingMode === 'explicit_templates'
-                      ? 'text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.3)]'
-                      : showStackDrawer
-                        ? 'text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/30'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                      }`}
-                    title={
-                      routingMode === 'explicit_templates'
-                        ? `Neural Protocols Active (${explicitTemplates.length}) - Click to configure`
-                        : 'JARVIS Neural Protocols'
-                    }
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                  </button>
-
-                  {/* Sessions switcher toggle */}
-                  <button
-                    onClick={toggleSessionsDrawer}
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors cursor-pointer ${showSessionsDrawer ? 'text-neon-cyan bg-neon-cyan/10' : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    title="Chat Sessions"
-                  >
-                    <Layers className="w-3.5 h-3.5" />
-                  </button>
-
-                  {/* New chat */}
-                  <button
-                    onClick={handleNewChat}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
-                    title="Start New Chat Session"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-
-                  {messages.length > 0 && (
-                    <button
-                      onClick={handleClearChat}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
-                      title="Clear current chat"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() => {
-                      setIsOpen(false);
-                      setShowStackDrawer(false);
-                      setShowSessionsDrawer(false);
-                      setShowRoutingMenu(false);
-                    }}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
                 </div>
               </div>
 
@@ -1189,7 +1957,11 @@ const JarvisAI = () => {
               </AnimatePresence>
 
               {/* Messages Area */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
+              <div
+                ref={messagesContainerRef}
+                className="flex-1 overflow-y-auto pl-4 pr-3 py-3 space-y-4 min-h-0 mr-1"
+                onClick={handleChatAreaClick}
+              >
                 {/* Backend offline state */}
                 {!backendStatus?.online && (
                   <div className="flex flex-col items-center justify-center h-full gap-3 text-center py-8">
@@ -1392,20 +2164,21 @@ const JarvisAI = () => {
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between mt-1.5 px-1">
-                    <span className="text-[9px] text-muted-foreground/40 tech-readout">
+                  <div className="flex items-center justify-between mt-1.5 px-1 flex-wrap gap-1">
+                    <span className="text-[9px] text-muted-foreground/40 tech-readout truncate max-w-[200px]">
                       SHIFT+ENTER TO SEND • ENTER FOR NEW LINE
                     </span>
                     <button
                       onClick={() => setShowSessionsDrawer(s => !s)}
-                      className="text-[9px] text-neon-cyan/60 hover:text-neon-cyan tech-readout flex items-center gap-1 transition-colors"
+                      className="text-[9px] text-neon-cyan/60 hover:text-neon-cyan tech-readout flex items-center gap-1 transition-colors truncate max-w-[150px]"
                     >
-                      <MessageSquare className="w-2.5 h-2.5" />
-                      {activeSession?.title || 'Current Mission'}
+                      <MessageSquare className="w-2.5 h-2.5 flex-shrink-0" />
+                      <span className="truncate">{activeSession?.title || 'Current Mission'}</span>
                     </button>
                   </div>
                 </div>
               )}
+              </div>
             </motion.div>
           </>
         )}
@@ -1426,7 +2199,53 @@ const JarvisAI = () => {
         .jarvis-markdown .jarvis-code-block { background: hsl(230,20%,8%); border: 1px solid hsl(215,20%,20%); border-radius: 6px; padding: 0.55em 0.8em; font-size: 0.88em; overflow-x: auto; margin: 0.38em 0; white-space: pre-wrap; line-height: 1.5; }
         .jarvis-markdown .jarvis-inline-code { background: hsl(230,20%,12%); border: 1px solid hsl(215,20%,20%); border-radius: 4px; padding: 0.08em 0.35em; font-size: 0.88em; font-family: monospace; }
         .jarvis-markdown .jarvis-hr { border: none; border-top: 1px solid hsl(215,20%,25%); margin: 0.38em 0; }
+        .jarvis-markdown .jarvis-table-wrapper { overflow-x: auto; margin: 0.65em 0; border-radius: 8px; border: 1px solid rgba(0, 243, 255, 0.25); background: rgba(10, 16, 26, 0.7); box-shadow: 0 0 16px rgba(0, 243, 255, 0.08); }
+        .jarvis-markdown .jarvis-table { width: 100%; border-collapse: collapse; font-size: 0.88em; text-align: left; }
+        .jarvis-markdown .jarvis-table th { background: rgba(0, 243, 255, 0.12); color: #00f3ff; font-family: monospace; font-weight: 700; font-size: 0.84em; letter-spacing: 0.05em; text-transform: uppercase; padding: 8px 12px; border-bottom: 1px solid rgba(0, 243, 255, 0.35); white-space: nowrap; }
+        .jarvis-markdown .jarvis-table td { padding: 7px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); color: hsl(var(--foreground) / 0.9); line-height: 1.45; }
+        .jarvis-markdown .jarvis-table tr:last-child td { border-bottom: none; }
+        .jarvis-markdown .jarvis-table tbody tr:hover td { background: rgba(0, 243, 255, 0.04); }
+        .jarvis-markdown .jarvis-mermaid-container { margin: 0.85em 0; border-radius: 10px; border: 1px solid rgba(0, 243, 255, 0.35); background: rgba(5, 11, 20, 0.88); backdrop-filter: blur(12px); overflow: hidden; position: relative; box-shadow: 0 0 25px rgba(0, 243, 255, 0.08); }
+        .jarvis-markdown .jarvis-mermaid-header { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: rgba(0, 243, 255, 0.08); border-bottom: 1px solid rgba(0, 243, 255, 0.2); }
+        .jarvis-markdown .jarvis-mermaid-header-title { display: flex; align-items: center; gap: 6px; font-size: 9.5px; font-family: monospace; font-weight: 700; letter-spacing: 0.08em; color: #00f3ff; text-transform: uppercase; }
+        .jarvis-markdown .jarvis-mermaid-pulse-dot { width: 6px; height: 6px; border-radius: 9999px; background-color: #00f3ff; box-shadow: 0 0 8px #00f3ff; }
+        .jarvis-markdown .jarvis-mermaid-expand-btn { display: flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: rgba(0, 243, 255, 0.12); border: 1px solid rgba(0, 243, 255, 0.35); color: #00f3ff; font-size: 9px; font-family: monospace; font-weight: 700; letter-spacing: 0.06em; cursor: pointer; transition: all 0.2s ease; }
+        .jarvis-markdown .jarvis-mermaid-expand-btn:hover { background: rgba(0, 243, 255, 0.25); border-color: #00f3ff; box-shadow: 0 0 10px rgba(0, 243, 255, 0.4); }
+        .jarvis-markdown .jarvis-mermaid-block { padding: 12px; overflow-x: auto; overflow-y: hidden; display: flex; justify-content: center; min-height: 60px; max-height: 400px; }
+        .jarvis-markdown .jarvis-mermaid-block svg { max-width: 100% !important; height: auto !important; margin: 0 auto; display: block; }
+        .jarvis-markdown .jarvis-mermaid-block .node text,
+        .jarvis-markdown .jarvis-mermaid-block .node tspan,
+        .jarvis-markdown .jarvis-mermaid-block .label text,
+        .jarvis-markdown .jarvis-mermaid-block .label tspan,
+        .jarvis-markdown .jarvis-mermaid-block .label span { fill: #ffffff !important; color: #ffffff !important; font-size: 11px !important; font-weight: 500 !important; font-family: Inter, system-ui, sans-serif !important; line-height: 1.35 !important; }
+        .jarvis-markdown .jarvis-mermaid-block .node rect,
+        .jarvis-markdown .jarvis-mermaid-block .node circle,
+        .jarvis-markdown .jarvis-mermaid-block .node ellipse,
+        .jarvis-markdown .jarvis-mermaid-block .node polygon,
+        .jarvis-markdown .jarvis-mermaid-block .node path { fill: #0a192f !important; stroke: #00f3ff !important; stroke-width: 1.3px !important; filter: drop-shadow(0 0 4px rgba(0, 243, 255, 0.25)); }
+        .jarvis-markdown .jarvis-mermaid-block .cluster rect { fill: rgba(8, 17, 30, 0.8) !important; stroke: rgba(0, 243, 255, 0.35) !important; stroke-width: 1.2px !important; stroke-dasharray: 4 4 !important; rx: 6px !important; ry: 6px !important; }
+        .jarvis-markdown .jarvis-mermaid-block .cluster text,
+        .jarvis-markdown .jarvis-mermaid-block .cluster-label text,
+        .jarvis-markdown .jarvis-mermaid-block .cluster-label span { fill: #00f3ff !important; color: #00f3ff !important; font-size: 10px !important; font-weight: 700 !important; font-family: monospace !important; letter-spacing: 0.05em !important; text-transform: uppercase !important; }
+        .jarvis-markdown .jarvis-mermaid-block .edgePath path,
+        .jarvis-markdown .jarvis-mermaid-block .flowchart-link { stroke: #00f3ff !important; stroke-width: 1.4px !important; filter: drop-shadow(0 0 3px rgba(0, 243, 255, 0.35)); }
+        .jarvis-markdown .jarvis-mermaid-block .marker,
+        .jarvis-markdown .jarvis-mermaid-block marker path { fill: #00f3ff !important; stroke: #00f3ff !important; }
+        .jarvis-markdown .jarvis-mermaid-block .edgeLabel { background-color: #050c18 !important; }
+        .jarvis-markdown .jarvis-mermaid-block .edgeLabel rect { fill: #050c18 !important; opacity: 0.95 !important; }
+        .jarvis-markdown .jarvis-mermaid-block .edgeLabel text,
+        .jarvis-markdown .jarvis-mermaid-block .edgeLabel tspan,
+        .jarvis-markdown .jarvis-mermaid-block .edgeLabel span { fill: #38bdf8 !important; color: #38bdf8 !important; font-size: 9.5px !important; font-weight: 500 !important; font-family: monospace !important; }
+        .jarvis-markdown .jarvis-mermaid-loading { font-size: 11px; color: rgba(0, 243, 255, 0.6); font-family: monospace; }
+        .jarvis-modal-svg-wrap svg { max-width: none !important; height: auto; }
       `}</style>
+      {/* Fullscreen Interactive Flow Diagram Canvas Modal */}
+      {expandedMermaidCode && (
+        <MermaidFullscreenModal
+          code={expandedMermaidCode}
+          onClose={() => setExpandedMermaidCode(null)}
+        />
+      )}
     </>
   );
 };
