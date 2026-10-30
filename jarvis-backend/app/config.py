@@ -23,6 +23,9 @@ class Settings:
     OPENROUTER_MODEL: str = os.getenv("OPENROUTER_MODEL", "openrouter/auto")
     JEV_MODEL: str = os.getenv("JEV_MODEL", "typesafe/jev-1.14")
 
+    # Tavily Web Search
+    TAVILY_API_KEY: str = os.getenv("TAVILY_API_KEY", "")
+
     # Server
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8000"))
@@ -64,6 +67,7 @@ def get_llm(provider: Optional[str] = None, model: Optional[str] = None):
             model=target_model,
             api_key=settings.OPENAI_API_KEY,
             temperature=0.7,
+            streaming=True,
         )
 
     elif active_provider == "openrouter":
@@ -78,6 +82,7 @@ def get_llm(provider: Optional[str] = None, model: Optional[str] = None):
             api_key=settings.OPENROUTER_API_KEY,
             base_url="https://openrouter.ai/api/v1",
             temperature=0.7,
+            streaming=True,
         )
 
     else:

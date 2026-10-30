@@ -78,10 +78,7 @@ const MindCaptureButton = () => {
                 }
               }}
             />
-            <div className="flex items-center justify-between mt-3">
-              <span className="text-xs text-muted-foreground">
-                {input && `Auto-detect: ${categorizeThought(input)}`}
-              </span>
+            <div className="flex items-center justify-end mt-3">
               <motion.button
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
