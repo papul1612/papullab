@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Brain, Sparkles, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2, Search, X, PenLine, Zap } from 'lucide-react';
-import { categorizeThought, type MindEntry } from '@/lib/mockData';
+import { Brain, Tag, ArrowRight, Lightbulb, Edit3, Trash2, Loader2, Search, X, PenLine, Zap } from 'lucide-react';
+import { type MindEntry } from '@/lib/mockData';
 import { db } from '@/lib/db';
 import { evaluateCaptureWithJev } from '@/lib/jev';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -110,10 +110,15 @@ const MindCapture = () => {
 
   const handleEdit = async (values: Record<string, string>) => {
     if (!editTarget) return;
+    const isAct = values.isActionable === 'true';
     const updatedEntry: MindEntry = {
       ...editTarget,
       content: values.content,
-      category: values.category as MindEntry['category'],
+      category: (values.category as MindEntry['category']) || editTarget.category,
+      isActionable: values.isActionable !== undefined ? isAct : editTarget.isActionable,
+      actionableProbability: values.isActionable !== undefined
+        ? (isAct ? Math.max(editTarget.actionableProbability ?? 0.85, 0.85) : 0.15)
+        : editTarget.actionableProbability,
     };
     try {
       await db.put('captures', {
@@ -133,6 +138,32 @@ const MindCapture = () => {
       console.error('Failed to update capture:', err);
     }
     setEditTarget(null);
+  };
+
+  const handleQuickCategoryChange = async (id: string, newCategory: MindEntry['category']) => {
+    const target = entries.find(e => e.id === id);
+    if (!target) return;
+    const updatedEntry: MindEntry = {
+      ...target,
+      category: newCategory,
+    };
+    try {
+      await db.put('captures', {
+        id: updatedEntry.id,
+        content: updatedEntry.content,
+        type: updatedEntry.category,
+        tags: updatedEntry.tags,
+        createdAt: updatedEntry.createdAt.getTime(),
+        updatedAt: Date.now(),
+        isActionable: updatedEntry.isActionable,
+        actionableProbability: updatedEntry.actionableProbability,
+        confidence: updatedEntry.confidence,
+        decisionSource: updatedEntry.decisionSource,
+      });
+      setEntries(prev => prev.map(e => e.id === id ? updatedEntry : e));
+    } catch (err) {
+      console.error('Failed to quick-update category:', err);
+    }
   };
 
   const categories = ['idea', 'thought', 'observation', 'insight', 'problem'];
@@ -183,19 +214,7 @@ const MindCapture = () => {
             }
           }}
         />
-        <div className="flex items-center justify-between mt-3">
-          <div className="flex items-center gap-2">
-            {input && (
-              <motion.span
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className={`text-xs px-2.5 py-1 rounded-full ${categoryConfig[categorizeThought(input)].bg} ${categoryConfig[categorizeThought(input)].color} border ${categoryConfig[categorizeThought(input)].border}`}
-              >
-                <Sparkles className="w-3 h-3 inline mr-1" />
-                {categorizeThought(input)} preview
-              </motion.span>
-            )}
-          </div>
+        <div className="flex items-center justify-end mt-3">
           <motion.button
             whileHover={{ scale: isDeciding ? 1 : 1.05 }}
             whileTap={{ scale: isDeciding ? 1 : 0.95 }}
@@ -290,17 +309,34 @@ const MindCapture = () => {
                   <div className="flex items-center flex-wrap gap-2.5 mt-2.5">
 
 
+                    {/* Category Badge with quick-change dropdown */}
+                    <div className="relative inline-flex items-center">
+                      <select
+                        value={entry.category}
+                        onChange={(e) => handleQuickCategoryChange(entry.id, e.target.value as MindEntry['category'])}
+                        className={`appearance-none cursor-pointer text-[10.5px] pl-2.5 pr-5 py-0.5 rounded-full border font-mono uppercase tracking-wider font-semibold transition-all focus:outline-none hover:opacity-90 shadow-sm ${categoryConfig[entry.category].bg} ${categoryConfig[entry.category].color} ${categoryConfig[entry.category].border}`}
+                        title="Click to quickly reclassify category"
+                      >
+                        {categories.map((cat) => (
+                          <option key={cat} value={cat} className="bg-card text-foreground font-mono">
+                            {cat.toUpperCase()}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="pointer-events-none absolute right-1.5 text-[8.5px] opacity-70">▼</span>
+                    </div>
+
                     {/* JEV Noul (is_actionable) decision badge */}
                     {entry.isActionable !== undefined && (
                       <span className={`text-[11px] px-2 py-0.5 rounded-full border flex items-center gap-1 font-mono ${
                         entry.isActionable
-                          ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/30'
-                          : 'bg-muted/30 text-muted-foreground border-glass-border'
+                          ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/30 shadow-[0_0_8px_rgba(0,255,255,0.2)]'
+                          : 'bg-muted/20 text-muted-foreground/75 border-glass-border'
                       }`}>
                         <Zap className="w-2.5 h-2.5" />
                         {entry.isActionable
-                          ? `Actionable ${Math.round((entry.actionableProbability ?? 0.8) * 100)}%`
-                          : 'Thought'}
+                          ? `Actionable ${Math.round((entry.actionableProbability ?? 0.85) * 100)}%`
+                          : 'Informational'}
                       </span>
                     )}
 
@@ -323,10 +359,10 @@ const MindCapture = () => {
                   </div>
                 </div>
                 <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button onClick={() => setEditTarget(entry)} className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors">
+                  <button onClick={() => setEditTarget(entry)} className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors" title="Edit Mind Entry">
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
-                  <button onClick={() => setDeleteTarget(entry.id)} className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors">
+                  <button onClick={() => setDeleteTarget(entry.id)} className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors" title="Delete Mind Entry">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                   <motion.button whileHover={{ scale: 1.1 }} className="text-muted-foreground hover:text-primary">
@@ -352,9 +388,18 @@ const MindCapture = () => {
       <EditDialog open={!!editTarget} onOpenChange={() => setEditTarget(null)} title="Edit Mind Entry"
         fields={[
           { key: 'content', label: 'Content', type: 'textarea' },
-          { key: 'category', label: 'Category', type: 'select', options: categories.map((c) => ({ value: c, label: c })) },
+          { key: 'category', label: 'Category', type: 'select', options: categories.map((c) => ({ value: c, label: c.toUpperCase() })) },
+          { key: 'isActionable', label: 'Actionability', type: 'select', options: [
+              { value: 'false', label: 'Informational / Reflective' },
+              { value: 'true', label: 'Actionable (High Priority)' },
+            ]
+          },
         ]}
-        initialValues={editTarget ? { content: editTarget.content, category: editTarget.category } : {}}
+        initialValues={editTarget ? {
+          content: editTarget.content,
+          category: editTarget.category,
+          isActionable: String(Boolean(editTarget.isActionable)),
+        } : {}}
         onSave={handleEdit} />
     </PageWrapper>
   );

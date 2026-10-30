@@ -1,10 +1,19 @@
+import logging
 from typing import Optional, Sequence
 from langchain_core.messages import SystemMessage
 from langgraph.graph import StateGraph, START, END
+from langgraph.prebuilt import ToolNode, tools_condition
+
 from app.graph.state import JarvisState
 from app.config import get_llm
 from app.prompts.composer import compose_system_message
 from app.prompts.routing import resolve_prompt_route
+from app.tools.tavily_search import tavily_web_search
+
+logger = logging.getLogger("jarvis.graph")
+
+# Canonical tools available to JARVIS Core
+CORE_TOOLS = [tavily_web_search]
 
 def build_system_prompt(
     state: JarvisState,
@@ -30,6 +39,7 @@ async def assistant_node(state: JarvisState) -> dict:
     """
     Core reasoning node in LangGraph.
     FDE Concept: Each node in LangGraph takes state, executes logic, and returns a state delta.
+    Binds canonical tools (Tavily search) to enable autonomous web retrieval when necessary.
     """
     active_templates = state.get("active_templates")
     routing_source = state.get("routing_source")
@@ -58,7 +68,15 @@ async def assistant_node(state: JarvisState) -> dict:
     conversation = [system_msg] + list(state["messages"])
     
     llm = get_llm(provider=state.get("provider"), model=state.get("model"))
-    response = await llm.ainvoke(conversation)
+    
+    # FDE Pattern: Graceful Tool Binding with dynamic fallback
+    try:
+        invoker = llm.bind_tools(CORE_TOOLS)
+    except Exception as exc:
+        logger.warning(f"Could not bind tools to LLM ({exc}). Falling back to ungrounded model invocation.")
+        invoker = llm
+
+    response = await invoker.ainvoke(conversation)
     
     return {
         "messages": [response],
@@ -70,17 +88,28 @@ async def assistant_node(state: JarvisState) -> dict:
 def create_jarvis_graph():
     """
     Builds and compiles the JARVIS LangGraph state machine.
+    FDE Concept: ReAct Agent Architecture (Reason + Act).
+    The assistant can choose to emit tool calls or directly return final answers.
+    When tool calls are emitted, the graph routes execution into ToolNode, then loops
+    back to the assistant to ground the final answer in verified tool outputs.
     """
     workflow = StateGraph(JarvisState)
     
     # Add nodes
     workflow.add_node("assistant", assistant_node)
+    workflow.add_node("tools", ToolNode(CORE_TOOLS))
     
     # Define control flow edges
     workflow.add_edge(START, "assistant")
-    workflow.add_edge("assistant", END)
+    workflow.add_conditional_edges(
+        "assistant",
+        tools_condition,
+        {"tools": "tools", END: END}
+    )
+    workflow.add_edge("tools", "assistant")
     
     return workflow.compile()
 
 # Singleton compiled graph instance
 jarvis_graph = create_jarvis_graph()
+

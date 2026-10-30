@@ -335,13 +335,78 @@ async def chat_stream_endpoint(payload: ChatRequest):
             system_msg = build_system_prompt(state, templates=routing.templates)
             conversation = [system_msg] + langchain_messages
 
-            llm = get_llm(provider=payload.provider, model=payload.model)
-            async for chunk in llm.astream(conversation):
-                raw = chunk.content
-                if isinstance(raw, list):
-                    text = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in raw)
-                else:
-                    text = str(raw)
+            # FDE Concept: Stream agent execution events with clean tool metadata
+            tool_emitted = False
+            streamed_chars = 0
+
+            try:
+                async for event in jarvis_graph.astream_events(state, version="v2"):
+                    kind = event.get("event")
+
+                    # Handle Tool Start Event (Emit clean structured tool status, NEVER as a raw token!)
+                    if kind == "on_tool_start" and not tool_emitted:
+                        tool_name = event.get("name", "web_search")
+                        if tool_name in ["tavily_web_search", "web_search"]:
+                            tool_emitted = True
+                            tool_input = event.get("data", {}).get("input", {})
+                            query = ""
+                            if isinstance(tool_input, dict):
+                                query = tool_input.get("query", "")
+                            elif isinstance(tool_input, str):
+                                query = tool_input
+                            yield f"data: {json.dumps({'tool': {'name': tool_name, 'status': 'searching', 'query': query}})}\n\n"
+
+                    # Handle Tool Completion
+                    elif kind == "on_tool_end" and tool_emitted:
+                        tool_name = event.get("name", "web_search")
+                        if tool_name in ["tavily_web_search", "web_search"]:
+                            yield f"data: {json.dumps({'tool': {'name': tool_name, 'status': 'completed'}})}\n\n"
+
+                    # Stream text tokens from LLM
+                    elif kind == "on_chat_model_stream":
+                        chunk = event.get("data", {}).get("chunk")
+                        if chunk and hasattr(chunk, "content"):
+                            raw = chunk.content
+                            text = (
+                                "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in raw)
+                                if isinstance(raw, list)
+                                else str(raw)
+                            )
+                            if text:
+                                streamed_chars += len(text)
+                                yield f"data: {json.dumps({'token': text})}\n\n"
+
+                    # Backup: If model emitted full content in on_chat_model_end without incremental stream chunks
+                    elif kind == "on_chat_model_end":
+                        output = event.get("data", {}).get("output")
+                        if output and hasattr(output, "content") and streamed_chars == 0:
+                            raw = output.content
+                            text = (
+                                "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in raw)
+                                if isinstance(raw, list)
+                                else str(raw)
+                            )
+                            # Only emit if it's textual content and not tool call schemas
+                            if text and not getattr(output, "tool_calls", None):
+                                streamed_chars += len(text)
+                                yield f"data: {json.dumps({'token': text})}\n\n"
+
+            except Exception as stream_err:
+                logger.warning(
+                    f"Graph event streaming encountered error ({stream_err}), falling back to direct LLM stream"
+                )
+
+            # Safety fallback: If zero characters were streamed through events, invoke graph directly
+            if streamed_chars == 0:
+                logger.info("astream_events produced 0 characters; invoking graph directly as fallback.")
+                final_res = await jarvis_graph.ainvoke(state)
+                last_msg = final_res["messages"][-1]
+                raw_out = last_msg.content if hasattr(last_msg, "content") else str(last_msg)
+                text = (
+                    "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in raw_out)
+                    if isinstance(raw_out, list)
+                    else str(raw_out)
+                )
                 if text:
                     yield f"data: {json.dumps({'token': text})}\n\n"
 

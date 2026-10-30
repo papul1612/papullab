@@ -153,6 +153,7 @@ export async function sendChatMessageStreamToBackend(
     signal?: AbortSignal;
     onToken: (token: string) => void;
     onRouting?: (routing: any) => void;
+    onTool?: (tool: ToolEventMetadata) => void;
   }
 ): Promise<string> {
   const labContextSummary = formatLabContext(labContext);
@@ -212,6 +213,9 @@ export async function sendChatMessageStreamToBackend(
         if (parsed.routing && options.onRouting) {
           options.onRouting(parsed.routing);
         }
+        if (parsed.tool && options.onTool) {
+          options.onTool(parsed.tool);
+        }
         if (parsed.token) {
           accumulated += parsed.token;
           options.onToken(parsed.token);
@@ -229,6 +233,12 @@ export async function sendChatMessageStreamToBackend(
 
 // ─── Main Chat Function (Backend-Only) ─────────────────────────────────────────
 
+export interface ToolEventMetadata {
+  name: string;
+  status: 'searching' | 'completed';
+  query?: string;
+}
+
 export interface RoutingMetadata {
   source?: string;
   templates?: string[];
@@ -243,6 +253,7 @@ export interface ChatSendOptions {
   signal?: AbortSignal;
   onToken?: (token: string) => void;
   onRouting?: (routing: RoutingMetadata) => void;
+  onTool?: (tool: ToolEventMetadata) => void;
 }
 
 export async function sendChatMessage(
@@ -274,6 +285,7 @@ export async function sendChatMessage(
         capturedRouting = r;
         if (options.onRouting) options.onRouting(r);
       },
+      onTool: options.onTool,
     });
     return { text: streamed, source: 'backend', routing: capturedRouting };
   }

@@ -27,6 +27,10 @@ import {
   Minus,
   SquarePen,
   GripHorizontal,
+  Globe,
+  Eye,
+  EyeOff,
+  ExternalLink,
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import {
@@ -130,13 +134,48 @@ function FuturisticBotIcon({ className = "w-4 h-4" }: { className?: string }) {
   );
 }
 
+interface ExtractedSource {
+  title: string;
+  url: string;
+  hostname: string;
+}
+
+function extractSourcesFromMessage(content: string): ExtractedSource[] {
+  if (!content) return [];
+  const list: ExtractedSource[] = [];
+  const regex = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  let match;
+  while ((match = regex.exec(content)) !== null) {
+    const title = match[1].trim();
+    const url = match[2].trim();
+    if (!list.some(item => item.url === url)) {
+      let hostname = '';
+      try {
+        hostname = new URL(url).hostname.replace(/^www\./, '');
+      } catch {
+        hostname = url;
+      }
+      list.push({ title, url, hostname });
+    }
+  }
+  return list;
+}
+
 // ─── Simple Markdown Renderer ──────────────────────────────────────────────────
 
 function renderMarkdown(text: string): string {
   if (!text) return '';
 
-  // 1. Normalize line endings
+  // 1. Normalize line endings and strip raw tool status tokens
   let raw = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  raw = raw
+    .replace(/(?:\\n|\n)*(?:\[|\*)?(?:JARVIS searching live web via\s*)?tavily_web_search[^\n\]]*\]?(?:\*|\n|\\n)*/gi, '')
+    .replace(/\\n\\n\[JARVIS searching live web[^\]]*\]\\n\\n/gi, '')
+    .replace(/\\n\[JARVIS searching live web[^\]]*\]\\n/gi, '')
+    .replace(/\*\[JARVIS searching live web[^\]]*\]\*/gi, '')
+    .replace(/\[JARVIS searching live web[^\]]*\]/gi, '')
+    .replace(/^(?:\\n|\s)*tavily_web_search\.\.\.\]?(?:\\n|\s)*/gi, '')
+    .trim();
 
   // 2. Extract closed code blocks first to protect them from downstream regexes
   const codeBlocks: string[] = [];
@@ -196,6 +235,12 @@ function renderMarkdown(text: string): string {
   // 7. Bold & Italic (inline)
   raw = raw.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   raw = raw.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  // 8. Markdown Links: [Text](https://...) -> Clickable anchors
+  raw = raw.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer" class="jarvis-markdown-link inline-flex items-center gap-0.5">$1<svg class="w-2.5 h-2.5 opacity-60 ml-0.5 inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg></a>'
+  );
 
   // 8. Process lines into structured blocks (Paragraphs, Headings, Lists, Pre, HR)
   const lines = raw.split('\n');
@@ -657,6 +702,7 @@ const JarvisAI = () => {
   });
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
   const [showStackDrawer, setShowStackDrawer] = useState(false);
+  const [expandedSearchesMsgId, setExpandedSearchesMsgId] = useState<string | null>(null);
 
   // Resize Dimensions & Persistent Sizing State
   const MIN_PANEL_WIDTH = 360;
@@ -1225,6 +1271,7 @@ const JarvisAI = () => {
       chatHistory.push({ role: 'user', content: messageText });
 
       let capturedRouting: any = null;
+      let capturedToolEvent: any = null;
 
       const sendOptions: any = {
         model: backendStatus?.model,
@@ -1240,12 +1287,28 @@ const JarvisAI = () => {
             )
           );
         },
+        onTool: (toolInfo: any) => {
+          capturedToolEvent = toolInfo;
+          updateActiveMessages(prev =>
+            prev.map(m =>
+              m.id === assistantId
+                ? { ...m, toolEvent: toolInfo }
+                : m
+            )
+          );
+        },
         onToken: (token: string) => {
           streamAccumulated += token;
           updateActiveMessages(prev =>
             prev.map(m =>
               m.id === assistantId
-                ? { ...m, content: streamAccumulated, isStreaming: false, routing: capturedRouting || m.routing }
+                ? {
+                    ...m,
+                    content: streamAccumulated,
+                    isStreaming: false,
+                    routing: capturedRouting || m.routing,
+                    toolEvent: capturedToolEvent || m.toolEvent,
+                  }
                 : m
             )
           );
@@ -1266,7 +1329,13 @@ const JarvisAI = () => {
       updateActiveMessages(prev =>
         prev.map(m =>
           m.id === assistantId
-            ? { ...m, content: response.text || streamAccumulated, isStreaming: false, routing: capturedRouting || response.routing || m.routing }
+            ? {
+                ...m,
+                content: response.text || streamAccumulated,
+                isStreaming: false,
+                routing: capturedRouting || response.routing || m.routing,
+                toolEvent: capturedToolEvent || m.toolEvent,
+              }
             : m
         )
       );
@@ -2047,50 +2116,182 @@ const JarvisAI = () => {
                             : 'bg-muted/15 border border-muted/20 text-foreground/90 rounded-bl-sm'
                           }`}
                       >
-                        {msg.isStreaming && !msg.content ? (
+                        {/* High-Tech Searching SVG (Only visible during active searching) */}
+                        {msg.toolEvent?.status === 'searching' && (
+                          <div className="flex items-center gap-2.5 py-1.5 px-3 rounded-lg bg-neon-cyan/5 border border-neon-cyan/25 mb-2.5">
+                            {/* Animated Cyber Radar SVG */}
+                            <svg className="w-4 h-4 text-neon-cyan animate-spin flex-shrink-0" viewBox="0 0 24 24" fill="none" style={{ animationDuration: '3s' }}>
+                              <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 4" className="opacity-40" />
+                              <circle cx="12" cy="12" r="6" stroke="currentColor" strokeWidth="1.5" className="opacity-70" />
+                              <circle cx="12" cy="12" r="2" fill="currentColor" />
+                              <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                            </svg>
+                            <div className="flex items-center gap-1.5 text-[11px] font-mono text-neon-cyan tracking-wide">
+                              <span>SEARCHING THE WEB</span>
+                              <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-ping" />
+                            </div>
+                            {msg.toolEvent.query && (
+                              <span className="text-[10px] font-mono text-muted-foreground/75 truncate max-w-[200px] sm:max-w-[320px]">
+                                • "{msg.toolEvent.query}"
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Animated Synthesis Status (After search completes while LLM prepares response) */}
+                        {!msg.content && msg.toolEvent?.status === 'completed' && msg.isStreaming && (
+                          <div className="flex items-center gap-2.5 py-1 px-1">
+                            <div className="relative flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-neon-cyan opacity-75" />
+                              <span className="relative inline-flex rounded-full h-2 w-2 bg-neon-cyan shadow-[0_0_8px_#00f3ff]" />
+                            </div>
+                            <div className="flex items-center gap-2 text-xs font-mono text-neon-cyan tracking-wide">
+                              <span className="font-semibold animate-pulse">SYNTHESIZING SEARCH DATA...</span>
+                              <span className="text-[10px] text-muted-foreground/60 hidden sm:inline">
+                                GROUNDING RESPONSE
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Initial Token Streaming Status (Before any tools or tokens) */}
+                        {!msg.content && !msg.toolEvent && msg.isStreaming && (
                           <div className="flex items-center gap-2 py-1">
                             <span className="w-2 h-2 rounded-full bg-neon-cyan animate-ping" />
                             <span className="text-xs text-muted-foreground tech-readout">STREAMING TOKENS...</span>
                           </div>
-                        ) : (
+                        )}
+
+                        {/* Markdown Content */}
+                        {msg.content ? (
                           <div
                             className="jarvis-markdown"
                             dangerouslySetInnerHTML={{
                               __html: renderMarkdown(msg.content),
                             }}
                           />
-                        )}
+                        ) : null}
                       </div>
 
-                      {/* Footer: Minimalistic JEV Route badge & Copy button */}
+                      {/* Footer: Minimalistic JEV Route badge, Eye Search Sources button & Copy button */}
                       {msg.role === 'assistant' && (
-                        <div className="flex items-center gap-2 mt-1 ml-1">
-                          {/* Minimalistic Route Indicator without prefix icons */}
-                          {msg.routing?.templates && msg.routing.templates.length > 0 && (
-                            <span
-                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider bg-neon-cyan/8 border border-neon-cyan/25 text-neon-cyan/80 shadow-[0_0_8px_rgba(0,243,255,0.08)]"
-                              title={`Routing Source: ${msg.routing.source || 'jev'} | Active Templates: ${msg.routing.templates.join(', ')}`}
-                            >
-                              <span className="opacity-70 text-[8px] font-sans">
-                                {msg.routing.jev_invoked ? 'JEV ROUTE:' : 'PROTOCOL:'}
+                        <div className="flex flex-col gap-1.5 mt-1 ml-1">
+                          <div className="flex items-center gap-2">
+                            {/* Minimalistic Route Indicator without prefix icons */}
+                            {msg.routing?.templates && msg.routing.templates.length > 0 && (
+                              <span
+                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider bg-neon-cyan/8 border border-neon-cyan/25 text-neon-cyan/80 shadow-[0_0_8px_rgba(0,243,255,0.08)]"
+                                title={`Routing Source: ${msg.routing.source || 'jev'} | Active Templates: ${msg.routing.templates.join(', ')}`}
+                              >
+                                <span className="opacity-70 text-[8px] font-sans">
+                                  {msg.routing.jev_invoked ? 'JEV ROUTE:' : 'PROTOCOL:'}
+                                </span>
+                                <span className="font-semibold text-foreground/90">
+                                  {msg.routing.templates.filter(t => t !== 'core').join(' + ').toUpperCase() || 'CORE'}
+                                </span>
                               </span>
-                              <span className="font-semibold text-foreground/90">
-                                {msg.routing.templates.filter(t => t !== 'core').join(' + ').toUpperCase() || 'CORE'}
-                              </span>
-                            </span>
-                          )}
+                            )}
 
-                          {/* Copy button */}
-                          {!msg.isStreaming && msg.content && (
-                            <button
-                              onClick={() => handleCopy(msg.id, msg.content)}
-                              className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground/50 hover:text-muted-foreground flex items-center gap-1 text-[10px] cursor-pointer"
-                              title="Copy response"
-                            >
-                              {copiedId === msg.id ? <Check className="w-3 h-3 text-neon-green" /> : <Copy className="w-3 h-3" />}
-                              {copiedId === msg.id ? 'Copied' : 'Copy'}
-                            </button>
-                          )}
+                            {/* Designed Eye Icon: Inspect what the LLM searched & cited sources */}
+                            {(() => {
+                              const sources = extractSourcesFromMessage(msg.content);
+                              const hasSearchInfo = Boolean(msg.toolEvent?.query || sources.length > 0);
+                              if (!hasSearchInfo) return null;
+                              const isExpanded = expandedSearchesMsgId === msg.id;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedSearchesMsgId(prev => prev === msg.id ? null : msg.id)}
+                                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider transition-all cursor-pointer ${
+                                    isExpanded
+                                      ? 'bg-neon-cyan/20 text-neon-cyan border border-neon-cyan/40 shadow-[0_0_8px_rgba(0,243,255,0.2)]'
+                                      : 'bg-muted/15 hover:bg-neon-cyan/10 text-muted-foreground/70 hover:text-neon-cyan border border-muted/25 hover:border-neon-cyan/30'
+                                  }`}
+                                  title={isExpanded ? 'Hide Web Searches & Sources' : 'Inspect Web Searches & Sources'}
+                                >
+                                  {isExpanded ? (
+                                    <EyeOff className="w-3 h-3 text-neon-cyan" />
+                                  ) : (
+                                    <Eye className="w-3 h-3" />
+                                  )}
+                                  <span>
+                                    {sources.length > 0 ? `${sources.length} SOURCES` : 'SEARCHES'}
+                                  </span>
+                                </button>
+                              );
+                            })()}
+
+                            {/* Copy button */}
+                            {!msg.isStreaming && msg.content && (
+                              <button
+                                onClick={() => handleCopy(msg.id, msg.content)}
+                                className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground/50 hover:text-muted-foreground flex items-center gap-1 text-[10px] cursor-pointer"
+                                title="Copy response"
+                              >
+                                {copiedId === msg.id ? <Check className="w-3 h-3 text-neon-green" /> : <Copy className="w-3 h-3" />}
+                                {copiedId === msg.id ? 'Copied' : 'Copy'}
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Expanded Searches Drawer */}
+                          {expandedSearchesMsgId === msg.id && (() => {
+                            const sources = extractSourcesFromMessage(msg.content);
+                            return (
+                              <div className="p-2.5 rounded-xl border border-neon-cyan/25 bg-background/95 backdrop-blur-md shadow-[0_0_15px_rgba(0,243,255,0.08)] text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                                <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-neon-cyan/15">
+                                  <div className="flex items-center gap-1.5 text-neon-cyan font-mono text-[10px] tracking-wider uppercase font-semibold">
+                                    <Globe className="w-3 h-3 text-neon-cyan" />
+                                    <span>LIVE WEB SEARCH &amp; RETRIEVAL</span>
+                                  </div>
+                                  <span className="text-[9px] font-mono text-muted-foreground/60">TAVILY GROUNDING</span>
+                                </div>
+
+                                {msg.toolEvent?.query && (
+                                  <div className="mb-2 p-1.5 rounded bg-muted/20 border border-muted/25 font-mono text-[10.5px]">
+                                    <span className="text-neon-cyan/80 mr-1.5">QUERY:</span>
+                                    <span className="text-foreground/90 font-medium">"{msg.toolEvent.query}"</span>
+                                  </div>
+                                )}
+
+                                {sources.length > 0 ? (
+                                  <div className="space-y-1.5">
+                                    <div className="text-[9.5px] font-mono text-muted-foreground/70 uppercase tracking-wider mb-1">
+                                      CITED SOURCES ({sources.length}):
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                      {sources.map((source, sIdx) => (
+                                        <a
+                                          key={sIdx}
+                                          href={source.url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-muted/15 hover:bg-neon-cyan/10 border border-muted/20 hover:border-neon-cyan/30 text-foreground/85 hover:text-neon-cyan transition-all group/link"
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <div className="w-4 h-4 rounded bg-neon-cyan/10 flex items-center justify-center flex-shrink-0 text-neon-cyan">
+                                              <ExternalLink className="w-2.5 h-2.5" />
+                                            </div>
+                                            <span className="font-medium text-[11px] truncate">{source.title || source.hostname}</span>
+                                            <span className="text-[9.5px] font-mono text-muted-foreground/50 truncate hidden sm:inline">
+                                              {source.hostname}
+                                            </span>
+                                          </div>
+                                          <span className="text-[9px] font-mono text-neon-cyan/70 opacity-0 group-hover/link:opacity-100 transition-opacity flex-shrink-0 flex items-center gap-0.5">
+                                            OPEN <ExternalLink className="w-2.5 h-2.5" />
+                                          </span>
+                                        </a>
+                                      ))}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="text-[10px] font-mono text-muted-foreground/70 py-1">
+                                    Searched live web sources via Tavily engine.
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </div>
@@ -2199,6 +2400,10 @@ const JarvisAI = () => {
         .jarvis-markdown .jarvis-code-block { background: hsl(230,20%,8%); border: 1px solid hsl(215,20%,20%); border-radius: 6px; padding: 0.55em 0.8em; font-size: 0.88em; overflow-x: auto; margin: 0.38em 0; white-space: pre-wrap; line-height: 1.5; }
         .jarvis-markdown .jarvis-inline-code { background: hsl(230,20%,12%); border: 1px solid hsl(215,20%,20%); border-radius: 4px; padding: 0.08em 0.35em; font-size: 0.88em; font-family: monospace; }
         .jarvis-markdown .jarvis-hr { border: none; border-top: 1px solid hsl(215,20%,25%); margin: 0.38em 0; }
+        .jarvis-markdown a.jarvis-markdown-link,
+        .jarvis-markdown a { color: #00f3ff; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(0, 243, 255, 0.45); font-weight: 500; transition: all 0.2s ease; word-break: break-word; cursor: pointer; }
+        .jarvis-markdown a.jarvis-markdown-link:hover,
+        .jarvis-markdown a:hover { color: #38bdf8; text-decoration-color: #00f3ff; text-shadow: 0 0 8px rgba(0, 243, 255, 0.45); }
         .jarvis-markdown .jarvis-table-wrapper { overflow-x: auto; margin: 0.65em 0; border-radius: 8px; border: 1px solid rgba(0, 243, 255, 0.25); background: rgba(10, 16, 26, 0.7); box-shadow: 0 0 16px rgba(0, 243, 255, 0.08); }
         .jarvis-markdown .jarvis-table { width: 100%; border-collapse: collapse; font-size: 0.88em; text-align: left; }
         .jarvis-markdown .jarvis-table th { background: rgba(0, 243, 255, 0.12); color: #00f3ff; font-family: monospace; font-weight: 700; font-size: 0.84em; letter-spacing: 0.05em; text-transform: uppercase; padding: 8px 12px; border-bottom: 1px solid rgba(0, 243, 255, 0.35); white-space: nowrap; }
