@@ -9,6 +9,23 @@
 
 Your Jarvis today is **stateless per-request**. Here's what that means:
 
+![Current State Flow](assets/diagram1_current_state.svg)
+
+```text
+┌─────────────────┐       ┌────────────────────────┐       ┌───────────────────────┐       ┌──────────────────────┐       ┌─────────────────────────┐
+│   USER PROMPT   │       │    REACT FRONTEND      │       │    LANGGRAPH AGENT    │       │     LLM REASONER     │       │   BROWSER LOCALSTORAGE  │
+│                 │ ────> │                        │ ────> │                       │ ────> │                      │ ────> │                         │
+│ User types      │       │ Appends message +      │       │ Builds runtime state  │       │ Generates tokens     │       │ ⚠ Single-browser only   │
+│ question in UI  │       │ full raw history[]     │       │ Routes system prompt  │       │ Returns text stream  │       │ ⚠ Wiped on cache clear  │
+└─────────────────┘       └────────────────────────┘       └───────────────────────┘       └──────────────────────┘       └─────────────────────────┘
+                                                                                                                      ▲
+                                                                                                                      │ ZERO PERSISTENCE
+                                                                                                                      └─────────────────────────┘
+```
+
+<details>
+<summary><b>Click to view Mermaid code</b></summary>
+
 ```mermaid
 flowchart LR
     A["User sends message"] --> B["Frontend sends message + history[]"]
@@ -19,6 +36,8 @@ flowchart LR
     
     style F fill:#991b1b,stroke:#ef4444,color:#fff
 ```
+
+</details>
 
 **What's broken today:**
 
@@ -39,6 +58,47 @@ flowchart LR
 ## 2. The Three-Layer Memory Model
 
 This is the architecture that top AI agent systems (Mem0, OpenAI Assistants, LangGraph Persistence) converge on. We'll implement a version purpose-built for Jarvis.
+
+![The Three-Layer Memory Model](assets/diagram2_three_layers.svg)
+
+```text
+========================================================================================================================
+                                             THE THREE-LAYER MEMORY MODEL
+========================================================================================================================
+
+  ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │  LAYER 1: WORKING MEMORY (HOT / IN-FLIGHT)                                      Scope: Single Request (Ephemeral)│
+  ├────────────────────────┬────────────────────────┬────────────────────────────────┬───────────────────────────────┤
+  │ Live Conversation      │ Active Lab Context     │ In-Flight Tool State           │ Active Routing Flags          │
+  │ • Messages in state    │ • Dexie DB snapshot    │ • Tavily web search cache      │ • Prompt templates selected   │
+  │ • add_messages reducer │ • Projects, OKRs, mind │ • Grounded retrieved chunks    │ • JEV classification decision │
+  └────────────────────────┴────────────────────────┴────────────────────────────────┴───────────────────────────────┘
+                                   │                                                  ▲
+                                   │ (Async: Extract & Summarize)                     │ (Sync: Inject Recalled Context)
+                                   ▼                                                  │
+  ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │  LAYER 2: EPISODIC MEMORY (WARM / SESSIONS)                                     Scope: Per-Session (SQLite DB)   │
+  ├────────────────────────┬────────────────────────┬────────────────────────────────┬───────────────────────────────┤
+  │ Session Summaries      │ Topic Tags & Clusters  │ Decision Audit Log             │ Interaction Metadata          │
+  │ • 2-3 sentence overview│ • Categorized tags     │ • Action taken + rationale     │ • Tokens used, models invoked │
+  │ • Key outcomes reached │ • Fast index filters   │ • User feedback & corrections  │ • Templates & tools history   │
+  └────────────────────────┴────────────────────────┴────────────────────────────────┴───────────────────────────────┘
+                                   │                                                  ▲
+                                   │ (Distill & Deduplicate)                          │ (Cross-Session Retrieval)
+                                   ▼                                                  │
+  ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │  LAYER 3: SEMANTIC MEMORY (COLD / PERMANENT)                                    Scope: Durable Facts (SQLite/PG) │
+  ├────────────────────────┬────────────────────────┬────────────────────────────────┬───────────────────────────────┤
+  │ User Profile & Goals   │ Extracted Memory Facts │ Project Knowledge Graph        │ Governance & Privacy          │
+  │ • Target role (FDE)    │ • Verified atomic facts│ • Architecture decisions       │ • Right to forget (delete)    │
+  │ • Tech stack choices   │ • Confidence & decay   │ • Open questions & blockers    │ • Provenance audit trail      │
+  └────────────────────────┴────────────────────────┴────────────────────────────────┴───────────────────────────────┘
+                                   │                                                  ▲
+                                   └──────────────── RECALL PIPELINE ─────────────────┘
+```
+
+<details>
+<summary><b>Click to view Mermaid code</b></summary>
 
 ```mermaid
 flowchart TD
@@ -71,6 +131,8 @@ flowchart TD
     style L2 fill:#713f12,stroke:#f59e0b,color:#fff
     style L3 fill:#14532d,stroke:#22c55e,color:#fff
 ```
+
+</details>
 
 ### How Each Layer Works
 
@@ -244,6 +306,37 @@ CREATE INDEX idx_decision_log_session ON decision_log(session_id);
 
 This is the most interview-critical section. It shows how memory integrates with your existing LangGraph architecture.
 
+![End-to-End Memory Pipeline](assets/diagram3_memory_pipeline.svg)
+
+```text
+┌──────────────────┐           ┌────────────────────┐           ┌────────────────────┐           ┌──────────────────────┐           ┌─────────────────────┐
+│  REACT FRONTEND  │           │   FASTAPI ROUTER   │           │  LANGGRAPH AGENT   │           │   ASYNC EXTRACTION   │           │    DATABASE (SQL)   │
+├──────────────────┤           ├────────────────────┤           ├────────────────────┤           ├──────────────────────┤           ├─────────────────────┤
+│ User Message     │ ────────> │ 1. RECALL:         │           │                    │           │                      │           │                     │
+│ + session_id     │           │    Searches DB for │ ────────────────────────────────────────────────────────────────────────────> │ conversation_      │
+│                  │           │    relevant facts  │ <──────────────────────────────────────────────────────────────────────────── │ summaries           │
+│                  │           │                    │           │                    │           │                      │           │                     │
+│                  │           │ 2. JEV Route:      │           │                    │           │                      │           │ memory_facts        │
+│                  │           │    Chooses domain  │           │                    │           │                      │           │ (confidence, decay) │
+│                  │           │                    │           │                    │           │                      │           │                     │
+│                  │           │ 3. Prompt Compose: │           │                    │           │                      │           │ user_profiles       │
+│                  │           │    Stitches system │ ────────> │ memory_recall_node │           │                      │           │                     │
+│                  │           │    + memory block  │           │         │          │           │                      │           │ project_knowledge   │
+│                  │           │                    │           │         ▼          │           │                      │           │                     │
+│                  │           │                    │           │ assistant_node     │           │                      │           │                     │
+│                  │           │                    │           │ (Tools / Reasoning)│           │                      │           │                     │
+│                  │           │                    │           │         │          │           │                      │           │                     │
+│ Token Stream     │ <───────────────────────────────────────── │ (Streams response) │           │                      │           │                     │
+│ (SSE Realtime)   │           │                    │           │         ▼          │           │                      │           │                     │
+│                  │           │                    │           │ memory_extract_node│ ────────> │ Fact Extractor       │ ────────> │ INSERT INTO DB      │
+│                  │           │                    │           │ (Non-blocking)     │           │ (Fast/cheap model)   │           │ (Facts, Decisions)  │
+│                  │           │                    │           │                    │           │ Summarizer & Dedupe  │           │                     │
+└──────────────────┘           └────────────────────┘           └────────────────────┘           └──────────────────────┘           └─────────────────────┘
+```
+
+<details>
+<summary><b>Click to view Mermaid code</b></summary>
+
 ```mermaid
 flowchart TD
     subgraph Frontend["React Frontend"]
@@ -305,6 +398,8 @@ flowchart TD
     style MemPipeline fill:#713f12,stroke:#f59e0b,color:#fff
     style MemDB fill:#14532d,stroke:#22c55e,color:#fff
 ```
+
+</details>
 
 ### The Four Memory Operations (RECALL → EXTRACT → STORE → CONSOLIDATE)
 
@@ -504,6 +599,51 @@ class JarvisState(TypedDict, total=False):
 
 ### 5.2 Updated Graph Topology
 
+![LangGraph State Machine Topology](assets/diagram4_graph_topology.svg)
+
+```text
+                                         ┌─────────────────────┐
+                                         │       START         │
+                                         └──────────┬──────────┘
+                                                    │
+                                                    ▼
+                                    ┌───────────────────────────────┐
+                                    │✦ memory_recall_node [NEW]     │
+                                    │  Queries DB facts & injects   │
+                                    │  into state before reasoning  │
+                                    └───────────────┬───────────────┘
+                                                    │
+                                                    ▼
+                                    ┌───────────────────────────────┐
+                                    │     assistant_node (LLM)      │ ◄──────────┐
+                                    │  bind_tools(CORE_TOOLS)       │            │
+                                    │  Generates reply or tool_call │            │
+                                    └───────────────┬───────────────┘            │
+                                                    │                            │
+                                   tools_condition? │                            │
+                                ┌───────────────────┴───────────────────┐        │
+              [has tool_calls]  │                                       │ [done] │
+                                ▼                                       │        │
+                   ┌──────────────────────────┐                         │        │
+                   │         ToolNode         │                         │        │
+                   │  Tavily live web search  │ ────────────────────────┘        │
+                   └──────────────────────────┘                                  │
+                                                                                 ▼
+                                                                ┌─────────────────────────────────┐
+                                                                │✦ memory_extract_node [NEW]      │
+                                                                │  Fires async background task:   │
+                                                                │  extracts durable facts & saves │
+                                                                └────────────────┬────────────────┘
+                                                                                 │
+                                                                                 ▼
+                                                                        ┌─────────────────┐
+                                                                        │       END       │
+                                                                        └─────────────────┘
+```
+
+<details>
+<summary><b>Click to view Mermaid code</b></summary>
+
 ```mermaid
 flowchart TD
     START(["START"]) --> RECALL["memory_recall_node"]
@@ -518,6 +658,8 @@ flowchart TD
     style EXTRACT fill:#713f12,stroke:#f59e0b,color:#fff
     style ASSISTANT fill:#0c4a6e,stroke:#0ea5e9,color:#fff
 ```
+
+</details>
 
 ```python
 # jarvis-backend/app/graph/jarvis.py (MODIFIED)
