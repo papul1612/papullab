@@ -9,7 +9,7 @@
 
 Your Jarvis today is **stateless per-request**. Here's what that means:
 
-![Current State Flow](assets/diagram1_current_state.svg)
+<img src="./assets/diagram1_current_state.svg" alt="Current State Flow" width="100%" />
 
 ```text
 ┌─────────────────┐       ┌────────────────────────┐       ┌───────────────────────┐       ┌──────────────────────┐       ┌─────────────────────────┐
@@ -59,7 +59,7 @@ flowchart LR
 
 This is the architecture that top AI agent systems (Mem0, OpenAI Assistants, LangGraph Persistence) converge on. We'll implement a version purpose-built for Jarvis.
 
-![The Three-Layer Memory Model](assets/diagram2_three_layers.svg)
+<img src="./assets/diagram2_three_layers.svg" alt="The Three-Layer Memory Model" width="100%" />
 
 ```text
 ========================================================================================================================
@@ -306,7 +306,7 @@ CREATE INDEX idx_decision_log_session ON decision_log(session_id);
 
 This is the most interview-critical section. It shows how memory integrates with your existing LangGraph architecture.
 
-![End-to-End Memory Pipeline](assets/diagram3_memory_pipeline.svg)
+<img src="./assets/diagram3_memory_pipeline.svg" alt="End-to-End Memory Pipeline" width="100%" />
 
 ```text
 ┌──────────────────┐           ┌────────────────────┐           ┌────────────────────┐           ┌──────────────────────┐           ┌─────────────────────┐
@@ -599,7 +599,7 @@ class JarvisState(TypedDict, total=False):
 
 ### 5.2 Updated Graph Topology
 
-![LangGraph State Machine Topology](assets/diagram4_graph_topology.svg)
+<img src="./assets/diagram4_graph_topology.svg" alt="LangGraph State Machine Topology" width="100%" />
 
 ```text
                                          ┌─────────────────────┐
