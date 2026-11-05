@@ -7,29 +7,29 @@
 
 ---
 
-## 1. The Problem: Current Text-Only Blindspot
+## 1. The Core Motivation: Aligning Vision with Papul Lab
 
-Today, JARVIS operates as a purely textual AI. When you run into a complex coding problem or design an architecture, you are forced to translate rich visual context into manual text:
+**Papul Lab is not a toy chatbot—it is an Innovation Operating System and FDE (Forward Deployed Engineer) Workbench.**
+
+In real-world engineering workflows, IDEs and vibe coding editors (Cursor, Windsurf, Copilot) already handle mechanical code editing and CSS generation. JARVIS does not need to duplicate those editor tasks. 
+
+Instead, JARVIS's true purpose in Papul Lab is **Systems-Level Thinking, Deep Technical Reasoning, and Strategic Architecture**:
 
 ```text
-┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                                   CURRENT TEXT-ONLY BOTTLENECK                                  │
-└─────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                PAPUL LAB VISION AI PHILOSOPHY                                    │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
 
-  [Terminal Crash / Error]          [Whiteboard / System Diagram]          [UI Wireframe / Mockup]
-             │                                    │                                    │
-             ▼                                    ▼                                    ▼
-    User forced to copy                 User forced to manually              User forced to describe
-    hundreds of lines of                describe boxes, arrows,              layouts, colors, buttons
-       raw stacktrace                      and service connections              in paragraphs of text
-             │                                    │                                    │
-             └────────────────────────────────────┼────────────────────────────────────┘
-                                                  │
-                                                  ▼
-                                     ┌─────────────────────────┐
-                                     │  JARVIS Text Interface  │
-                                     │ (Blind to visual layout)│
-                                     └─────────────────────────┘
+   WHAT WE ELIMINATE (Non-Goals)                   WHAT JARVIS ACTUALLY POWERS (Core Mission)
+   ─────────────────────────────                   ──────────────────────────────────────────
+   ✗ No generic UI-to-CSS generation               ✓ Deep Visual Technical Reasoning & Q&A
+     (Vibe coding editors already do this)           (Interrogate charts, schemas, math, topologies)
+
+   ✗ No simple error traceback parsers             ✓ Architecture & System Design → Live Mind Canvas
+     (GitHub MCP / IDE linters handle this)          (Convert diagrams into editable Mind Canvas boards)
+
+   ✗ No rigid, artificial "feature gimmicks"       ✓ Multi-Turn Conversational Understanding
+     (Don't force unneeded categories)               (Paste once, keep discussing over 10 conversation turns)
 ```
 
 <details>
@@ -37,49 +37,59 @@ Today, JARVIS operates as a purely textual AI. When you run into a complex codin
 
 ```mermaid
 flowchart TD
-    subgraph Inputs["Visual Sources"]
-        I1["Terminal Stacktrace Screenshot"]
-        I2["Whiteboard Architecture Photo"]
-        I3["Figma / UI Design Wireframe"]
+    subgraph Inputs["Any Technical Visual Context"]
+        A1["Cloud & Microservice Architecture"]
+        A2["Benchmark Graphs & Latency Curves"]
+        A3["Database ERDs & Schemas"]
+        A4["Research Paper Figures & Formulas"]
     end
 
-    subgraph Problem["Manual Friction (Today)"]
-        P1["Manual copy-paste or re-typing"]
-        P2["Spatial layout & arrows lost"]
-        P3["Visual design context omitted"]
+    subgraph JarvisCore["JARVIS Multimodal Intelligence Core"]
+        J1["Visual Grounding: Understands spatial layout, connections, metrics"]
+        J2["First-Principles Technical Reasoning: Probes assumptions & bottlenecks"]
     end
 
-    subgraph Jarvis["JARVIS Core (Blind)"]
-        J1["FastAPI / LangGraph receives flat text only"]
+    subgraph Outcomes["High-Signal FDE Outcomes"]
+        O1["Live Mind Canvas Flowcharts (Editable visual boards)"]
+        O2["Deep Multi-Turn Technical Dialogue (Answers any follow-up question)"]
+        O3["Cross-Reference with Active Lab Projects & OKRs"]
     end
 
-    Inputs --> Problem
-    Problem --> Jarvis
+    Inputs --> JarvisCore
+    JarvisCore --> Outcomes
 
     style Inputs fill:#1e293b,stroke:#64748b,color:#fff
-    style Problem fill:#7f1d1d,stroke:#ef4444,color:#fff
-    style Jarvis fill:#0c4a6e,stroke:#0ea5e9,color:#fff
+    style JarvisCore fill:#0c4a6e,stroke:#0ea5e9,color:#fff
+    style Outcomes fill:#14532d,stroke:#22c55e,color:#fff
 ```
 
 </details>
 
-### Friction & Impact Matrix
+---
 
-| Visual Source | Current Friction | Impact on FDE Workflow |
-|---|---|---|
-| **Terminal / Console Crash** | User must select, copy, and clean up messy CLI traces. | Wasted minutes; ANSI escape codes often pollute prompt. |
-| **System Architecture Diagram** | Cannot upload PNG/drawings; must explain connections by hand. | Misses spatial relationships, bottlenecks, and multi-service flows. |
-| **Napkin Sketch / Whiteboard** | Zero support. Ideas stay stuck in physical notebooks. | Innovation friction; ideas never make it to `Mind Canvas`. |
-| **Web / UI Bug Screenshot** | User describes CSS/visual misalignment in words. | Vague descriptions; LLM guesses blindly at styling issues. |
+## 2. The Two Core Capabilities
 
-> [!NOTE]
-> **FDE Interview Angle:** Palantir Forward Deployed Engineers (FDEs) frequently interface with customer architecture diagrams, network topologies, and operational command screens. A truly agentic AI must ingest multimodal inputs directly to operate as a force multiplier.
+### Capability A: Conversational Visual Reasoning (Deep Technical Q&A)
+Whenever you paste or drop **any** image into JARVIS:
+1. **Immediate Visual Grounding:** JARVIS tokenizes the image and holds it in the conversation turn context.
+2. **Ready for Any Technical Interrogation:** You can ask whatever you need:
+   * *"Look at this latency curve... why does throughput drop when concurrency hits 500?"*
+   * *"Analyze this database schema against our active project goals in Papul Lab."*
+   * *"What are the single points of failure in this pipeline?"*
+   * *"Explain the mathematical intuition behind equation (4) in this screenshot."*
+3. **Multi-Turn Persistence:** The image remains in conversation memory. You don't have to re-upload it to ask follow-up questions in turn 2, 3, or 4.
+
+### Capability B: Architecture & System Design $\to$ Live Mind Canvas
+When you share an architecture drawing, whiteboard sketch, or workflow diagram:
+1. **Decompose the Topology:** JARVIS extracts components, protocols, sync/async boundaries, and databases.
+2. **Synthesize Valid Mermaid Syntax:** Generates a structured `flowchart TD` or `sequenceDiagram` using Papul Lab's strict Mermaid formatting principles.
+3. **One-Click Mind Canvas Bridge:** An interactive button on the message allows you to instantly inject the diagram into **Mind Canvas** (`/canvas`), turning a static screenshot into an interactive, zoomable, editable board.
 
 ---
 
-## 2. Core Mechanics: How Vision Models Understand Images
+## 3. Core Mechanics: How Vision AI Works
 
-To implement this correctly, we must understand the boundary between **transport (Base64)**, **sensory encoding (Vision Transformer)**, and **reasoning (Multimodal LLM)**.
+To implement this reliably, we separate **transport (Base64)**, **sensory encoding (Vision Transformer)**, and **reasoning (Multimodal LLM)**.
 
 ```text
 ===================================================================================================
@@ -87,7 +97,7 @@ To implement this correctly, we must understand the boundary between **transport
 ===================================================================================================
 
  [1. USER CLIPBOARD / PICKER]
-   User presses Ctrl+V or attaches image
+   User presses Ctrl+V or attaches image in JARVIS chat
                │
                ▼
  [2. CLIENT-SIDE NORMALIZATION (Canvas)]
@@ -103,16 +113,16 @@ To implement this correctly, we must understand the boundary between **transport
                │
                ▼
  [5. VISION NEURAL ENCODER (ViT / Patch Slicing)]
-   Slices 1920x1080 into 16x16 pixel patches ──► Generates 256–1024 high-dimensional Visual Tokens
+   Slices image into 16x16 pixel patches ──► Generates 256–1024 high-dimensional Visual Tokens
                │
                ▼
  [6. CROSS-ATTENTION REASONING ENGINE]
    Attention layers mathematically link user words to specific pixel coordinates
-   (e.g., word "syntax error" ◄──► coordinates [x:120, y:450] containing red terminal text)
+   (e.g., user asks "where is the bottleneck?" ◄──► attention focuses on the queue/redis node in diagram)
                │
                ▼
- [7. STRUCTURED ACTIONABLE RESPONSE]
-   Mermaid code • Patched code diff • React component • Mind Capture thought object
+ [7. HIGH-SIGNAL TECHNICAL RESPONSE]
+   In-depth technical analysis + Optional Live Mermaid block for Mind Canvas
 ```
 
 <details>
@@ -121,86 +131,27 @@ To implement this correctly, we must understand the boundary between **transport
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as User (Developer)
+    actor User as User (Engineer)
     participant UI as Papul Lab UI (JarvisAI.tsx)
     participant API as FastAPI Backend (/api/chat)
     participant Graph as LangGraph Engine
     participant Vision as Multimodal LLM (Gemini/GPT-4o)
 
-    User->>UI: Paste image (Ctrl+V) or drag file
+    User->>UI: Pastes image (Ctrl+V) or drops file
     UI->>UI: Canvas resize (max 1920px) + Base64 encode
-    UI->>UI: Render HUD thumbnail chip
-    User->>UI: Types prompt: "Convert this to Mermaid" & hits Enter
+    UI->>UI: Displays HUD thumbnail preview chip
+    User->>UI: Types question: "What are the bottlenecks here?"
     UI->>API: POST /api/chat/stream (message, history, images[])
-    API->>Graph: Build HumanMessage with text + image_url blocks
+    API->>Graph: Builds HumanMessage with text + image_url blocks
     Graph->>Vision: Multimodal tensor payload (text tokens + visual tokens)
     Vision->>Vision: ViT patch projection & Cross-Attention analysis
-    Vision-->>Graph: Streamed tokens (markdown + mermaid block)
+    Vision-->>Graph: Streamed tokens (technical reasoning + optional Mermaid)
     Graph-->>API: SSE Stream (data: {"token": "..."})
     API-->>UI: Real-time HUD response rendering
+    Note over UI: If Mermaid block detected: "Open in Mind Canvas" button appears
 ```
 
 </details>
-
-### Base64 vs. ViT: The Important Distinction
-
-* **Base64 is the Envelope:** Base64 is merely an ASCII string encoding binary pixel data so it can travel across JSON HTTP REST/SSE endpoints without byte corruption.
-* **The Vision Transformer (ViT) is the Eyes:** The foundation model’s vision encoder decomposes the decoded pixel array into spatial patches, projecting them into the model's unified vector embedding space.
-* **The LLM is the Brain:** The attention heads process text tokens and visual tokens simultaneously in the same context window, enabling rich semantic reasoning across modalities.
-
----
-
-## 3. The Four Specialized JARVIS Vision Directives
-
-Rather than returning generic descriptions (*"This is a flowchart"*), JARVIS will execute one of four **High-Value Engineering Directives** based on image classification:
-
-```text
-                                  ┌──────────────────────────────┐
-                                  │   Multimodal Input Arrives   │
-                                  └──────────────┬───────────────┘
-                                                 │
-                                                 ▼
-                             ┌───────────────────────────────────────┐
-                             │  Directive Classification & Routing   │
-                             └───────────────────┬───────────────────┘
-                                                 │
-         ┌─────────────────────────┬─────────────┴───────────┬─────────────────────────┐
-         ▼                         ▼                         ▼                         ▼
-  [DIRECTIVE 1]             [DIRECTIVE 2]             [DIRECTIVE 3]             [DIRECTIVE 4]
- Architecture &           Error Autopsy &             UI Mockup to              Whiteboard to
-  System Design            Traceback Fix            React Components            Mind Capture
-         │                         │                         │                         │
-         ▼                         ▼                         ▼                         ▼
- Emits live Mermaid       Outputs root cause,      Generates styled JSX      Extracts atomic thoughts,
- code that syncs into     affected module, and     with Tailwind & Lucide    insights & hypotheses for
-     Mind Canvas           precise code diff        matching Papul Lab        Dexie DB storage
-```
-
-### Directive 1: Architecture & Flowchart $\to$ Live Mind Canvas
-* **Trigger:** Image contains boxes, relational arrows, cloud icons, or pipeline graphs.
-* **Autonomous Output:** 
-  1. High-level architecture summary (services, databases, protocols).
-  2. Synthesizes a valid, clean `mermaid` code block (`flowchart TD` or `sequenceDiagram`).
-  3. Provides an interactive HUD button: **"Send to Mind Canvas"** to visualize and manipulate the nodes immediately.
-
-### Directive 2: Terminal / Console Error Autopsy $\to$ Exact Patch
-* **Trigger:** Image shows IDE terminals, Python tracebacks, Docker crash logs, or browser red console text.
-* **Autonomous Output:**
-  1. **OCR Extraction:** Isolates exact file paths, line numbers, and exception classes.
-  2. **Root Cause Analysis:** Explains precisely *why* the failure occurred.
-  3. **Diff Patch:** Produces the exact replacement code block ready to be applied.
-
-### Directive 3: UI Wireframe / Figma $\to$ Production React Component
-* **Trigger:** Image shows user interface designs, napkin wireframes, or dashboard sketches.
-* **Autonomous Output:**
-  1. Identifies color scheme, hierarchy, cards, grids, and typography.
-  2. Emits full React (TypeScript) component code styled with Tailwind CSS, Lucide icons, and Papul Lab's neon holographic styling.
-
-### Directive 4: Research Paper / Whiteboard $\to$ Mind Capture
-* **Trigger:** Image contains conceptual diagrams, mathematical models, or handwritten whiteboard notes.
-* **Autonomous Output:**
-  1. Distills the graphic into structured ideas, problems, and insights.
-  2. Formats findings as actionable items compatible with the **Mind Capture** system (`captures` table in Dexie DB).
 
 ---
 
@@ -215,11 +166,11 @@ Rather than returning generic descriptions (*"This is a flowchart"*), JARVIS wil
   ├── src/components/
   │   └── JarvisAI.tsx                  ◄── Clipboard onPaste handler, drag-and-drop,
   │                                         attachment paperclip, thumbnail HUD preview,
-  │                                         and removal chips
+  │                                         and "Send to Mind Canvas" button
   ├── src/lib/
   │   ├── ai.ts                         ◄── Extended ChatMessage interface (images?: string[]),
   │   │                                     multimodal payload bundling for /api/chat/stream
-  │   └── imageCompressor.ts            ◄── New client-side canvas utility (resizing, JPEG quality)
+  │   └── imageCompressor.ts            ◄── Client-side canvas utility (resizing, JPEG quality)
   │
   jarvis-backend/ (Python FastAPI + LangGraph)
   ├── app/
@@ -228,9 +179,7 @@ Rather than returning generic descriptions (*"This is a flowchart"*), JARVIS wil
   │   │   ├── state.py                  ◄── JarvisState supporting multimodal HumanMessage
   │   │   └── jarvis.py                 ◄── Multimodal content block builder ([text, image_url])
   │   └── prompts/
-  │       ├── templates/
-  │       │   └── vision_directives.py  ◄── Specialized system prompts for Mermaid & error extraction
-  │       └── routing.py                ◄── Automatic detection of visual prompts
+  │       └── registry.py               ◄── Vision grounding prompt aligned with Papul Lab CORE_PROMPT
 ```
 
 <details>
@@ -242,8 +191,10 @@ graph TD
         UI1["JarvisAI.tsx: onPaste & FilePicker"]
         UI2["imageCompressor.ts: Canvas Resizer"]
         UI3["ai.ts: sendChatMessageStreamToBackend()"]
+        UI4["Mind Canvas Bridge: Send Diagram to /canvas"]
         UI1 --> UI2
         UI2 --> UI3
+        UI3 -.-> UI4
     end
 
     subgraph BackendAPI["jarvis-backend (FastAPI)"]
@@ -254,8 +205,8 @@ graph TD
 
     subgraph LangGraph["LangGraph State Machine"]
         LG1["build_multimodal_messages()"]
-        LG2["assistant_node with vision prompt directives"]
-        LG3["Tavily ToolNode (if grounding needed)"]
+        LG2["assistant_node with Papul Lab CORE_PROMPT"]
+        LG3["Tavily ToolNode (grounded web search if needed)"]
         LG1 --> LG2
         LG2 -.-> LG3
     end
@@ -277,7 +228,7 @@ graph TD
 
 ## 5. Memory Architecture Integration (Future Phase Bridge)
 
-When we build the **3-Layer Memory System** (`jarvis-memory-architecture.md`), vision intelligence will directly feed all three memory tiers:
+When we implement the **3-Layer Memory System** (`jarvis-memory-architecture.md`), vision intelligence will directly feed all three tiers:
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -289,22 +240,22 @@ When we build the **3-Layer Memory System** (`jarvis-memory-architecture.md`), v
                         ▼
   ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
   │ Layer 1: Working Memory (In-Flight Context)                                                 │
-  │ • Image tokens active in current LangGraph state                                            │
-  │ • Immediate Mermaid rendering & code generation                                             │
+  │ • Image tokens active in current LangGraph state across multi-turn conversation             │
+  │ • Immediate Mermaid rendering & technical Q&A                                               │
   └──────────────────────────────┬──────────────────────────────────────────────────────────────┘
                                  │
                                  ▼ (Post-interaction extraction)
   ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
   │ Layer 2: Episodic Memory (Session Logs)                                                     │
   │ • Hash of uploaded image + 1-sentence visual summary stored in SQLite session history       │
-  │ • Example: "User shared architecture diagram of microservices auth flow on Nov 6"           │
+  │ • Example: "User discussed microservice auth topology on Nov 6"                             │
   └──────────────────────────────┬──────────────────────────────────────────────────────────────┘
                                  │
                                  ▼ (Entity distillation)
   ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
   │ Layer 3: Semantic Memory (Knowledge Graph)                                                  │
-  │ • Nodes extracted from diagram added to Project Knowledge Graph                             │
-  │ • Technologies, databases, and dependencies stored permanently across all sessions          │
+  │ • Extracted architecture components added to Project Knowledge Graph                        │
+  │ • Tech stack decisions and architectural constraints stored permanently across all sessions  │
   └─────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -314,39 +265,37 @@ When we build the **3-Layer Memory System** (`jarvis-memory-architecture.md`), v
 
 ### Phase 1: Client-Side Image Ingestion & HUD UI
 * **Files:**
-  * `papullab/src/lib/imageCompressor.ts` (New client compression utility)
-  * `papullab/src/components/JarvisAI.tsx` (Paste listener, drag-and-drop zone, file picker, thumbnail chip)
+  * `papullab/src/lib/imageCompressor.ts` (Client canvas compression: max 1920px, $< 500\text{ KB}$)
+  * `papullab/src/components/JarvisAI.tsx` (Paste listener `onPaste`, attachment button, glowing HUD thumbnail preview with `✕` remove button)
   * `papullab/src/lib/ai.ts` (Multimodal payload typing)
-* **Deliverables:**
-  * User can press `Ctrl + V` anywhere in the chat textarea to attach a screenshot.
-  * Image displays as a glowing HUD thumbnail card with a `✕` remove button.
-  * Large 4K images are compressed in-browser to $< 500\text{ KB}$ before transmission.
+* **User Experience:**
+  * Press `Ctrl + V` anywhere in the chat textarea to attach an image.
+  * Image thumbnail renders above the text box with a glassmorphic border.
+  * Enter your prompt and hit send.
 
-### Phase 2: Backend API & LangGraph Multimodal Engine
+### Phase 2: Backend Streaming API & LangGraph Multimodal Engine
 * **Files:**
-  * `jarvis-backend/app/main.py` (Update `ChatRequest`, `MessageDTO`)
-  * `jarvis-backend/app/graph/jarvis.py` (Convert incoming images into LangChain `image_url` blocks)
-* **Deliverables:**
-  * Seamless SSE streaming when images are present.
-  * Zero provider friction: works across Gemini, OpenAI, and OpenRouter multimodal endpoints.
+  * `jarvis-backend/app/main.py` (Update `ChatRequest`, `MessageDTO` to accept `images: Optional[List[str]]`)
+  * `jarvis-backend/app/graph/jarvis.py` (Convert base64 images into LangChain `image_url` multimodal blocks in `HumanMessage`)
+* **User Experience:**
+  * Works seamlessly across all active providers (Gemini, OpenAI, OpenRouter).
+  * Real-time Server-Sent Events (SSE) token streaming.
 
-### Phase 3: Specialized Vision Directives & Mind Canvas Bridge
+### Phase 3: Mind Canvas Bridge
 * **Files:**
-  * `jarvis-backend/app/prompts/templates/vision_directives.py` (Directives for Mermaid, error triage, UI generation)
-  * `papullab/src/components/JarvisAI.tsx` (Add "Send to Mind Canvas" action button on generated Mermaid blocks)
-* **Deliverables:**
-  * Diagram uploads automatically output clean Mermaid diagrams.
-  * One-click transfer of generated diagrams into Papul Lab's `Mind Canvas`.
+  * `papullab/src/components/JarvisAI.tsx` (Add "Open in Mind Canvas" action button on generated Mermaid blocks)
+  * `papullab/src/pages/MindCanvas.tsx` (Enable importing generated Mermaid nodes directly into the canvas board)
+* **User Experience:**
+  * When JARVIS generates an architecture diagram, click **"Open in Mind Canvas"** to immediately open it as an interactive visual node board.
 
-### Phase 4: Verification & Test Bench
+### Phase 4: Multi-Turn Verification & Technical Test Bench
 * **Tests:**
-  1. *Screenshot Test:* Paste a terminal crash traceback $\to$ Verify automated error autopsy and code fix.
-  2. *Architecture Diagram Test:* Upload a complex system drawing $\to$ Verify valid Mermaid code and visual rendering.
-  3. *UI Sketch Test:* Upload a napkin wireframe $\to$ Verify styled React + Tailwind code generation.
-  4. *Large File Test:* Attach an uncompressed 8MB photo $\to$ Verify client-side compression prevents timeouts.
+  1. *Architecture Diagram Test:* Upload a system topology $\to$ Ask JARVIS to evaluate single points of failure $\to$ Verify valid Mermaid output and Mind Canvas sync.
+  2. *Multi-Turn Q&A Test:* Paste an image in Turn 1 $\to$ Ask follow-up questions in Turn 2 and 3 without re-uploading $\to$ Verify context persistence.
+  3. *Benchmark / Chart Test:* Upload a graph $\to$ Ask JARVIS to interpret trends, anomalies, and metrics.
+  4. *Compression Test:* Paste an uncompressed 10MB 4K screenshot $\to$ Verify canvas compression keeps network latency under 500ms.
 
 ---
 
 > [!TIP]
-> **Readiness:** This plan is completely modular, maintains full backwards compatibility with existing text chats, and is fully primed for future memory integration.
-
+> **Readiness:** This refined plan strips out low-signal gimmicks and focuses 100% on high-value FDE reasoning, systems design, and the Mind Canvas bridge.
