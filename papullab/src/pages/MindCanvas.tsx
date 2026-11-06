@@ -1678,13 +1678,16 @@ const CanvasContent = ({ initialData }: { initialData: CanvasState }) => {
               >
                 {/* Label background */}
                 <div
-                  className={`px-2 py-1 rounded-md backdrop-blur-sm transition-all ${isSelected ? 'shadow-lg' : ''}`}
+                  className={`px-2.5 py-1 rounded-md backdrop-blur-md shadow-md transition-all ${isSelected ? 'shadow-lg ring-1 ring-cyan-400' : ''}`}
                   style={{
-                    background: 'rgba(0,0,0,0.6)',
-                    border: isSelected ? '1px solid hsl(185,100%,50%,0.6)' : '1px solid hsl(185,100%,50%,0.2)',
-                    fontSize: label.fontSize,
-                    color: 'hsl(185,100%,70%)',
+                    background: 'rgba(7, 13, 22, 0.90)',
+                    border: isSelected ? '1px solid hsl(185,100%,50%,0.8)' : '1px solid hsl(185,100%,50%,0.28)',
+                    fontSize: Math.max(label.fontSize || 11, 11),
+                    color: 'hsl(185,100%,88%)',
                     whiteSpace: 'nowrap',
+                    fontWeight: 500,
+                    letterSpacing: '0.01em',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.5)',
                   }}
                 >
                   {isEditing ? (

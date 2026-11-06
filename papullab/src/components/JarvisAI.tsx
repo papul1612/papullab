@@ -36,9 +36,15 @@ import {
   PanelLeft,
   Folder,
   Edit2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '@/lib/db';
+import {
+  compressImage,
+  extractImagesFromClipboard,
+  formatBytes,
+} from '@/lib/imageCompressor';
 import {
   sendChatMessage,
   checkBackendHealth,
@@ -205,7 +211,7 @@ function renderMarkdown(text: string): string {
     if (cleanLang === 'mermaid') {
       const encoded = encodeURIComponent(code.trim());
       codeBlocks.push(
-        `<div class="jarvis-mermaid-container"><div class="jarvis-mermaid-header"><div class="jarvis-mermaid-header-title"><span class="jarvis-mermaid-pulse-dot"></span><span>◈ NEURAL FLOW TOPOLOGY</span></div><button type="button" class="jarvis-mermaid-expand-btn" data-mermaid-code="${encoded}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><span>EXPAND FULL VIEW</span></button></div><div class="jarvis-mermaid-block" data-mermaid="${encoded}"><div class="jarvis-mermaid-loading">Rendering flow diagram...</div></div></div>`
+        `<div class="jarvis-mermaid-container"><div class="jarvis-mermaid-header"><div class="jarvis-mermaid-header-title"><span class="jarvis-mermaid-pulse-dot"></span><span>◈ NEURAL FLOW TOPOLOGY</span></div><button type="button" class="jarvis-mermaid-expand-btn" data-mermaid-code="${encoded}" title="Zoom, pan, and expand diagram"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><span>EXPAND FULL VIEW</span></button></div><div class="jarvis-mermaid-block" data-mermaid="${encoded}"><div class="jarvis-mermaid-loading">Rendering flow diagram...</div></div></div>`
       );
       return `@@CODE_BLOCK_${idx}@@`;
     }
@@ -1583,8 +1589,91 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // Multimodal Vision State
+  interface AttachedImage {
+    id: string;
+    dataUrl: string;
+    name: string;
+    size: string;
+  }
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
+  const [isCompressingImage, setIsCompressingImage] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [selectedEnlargeImage, setSelectedEnlargeImage] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const processImageFiles = async (files: File[]) => {
+    if (!files || files.length === 0) return;
+    setIsCompressingImage(true);
+    try {
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) {
+          toast.error(`"${file.name}" is not an image file.`);
+          continue;
+        }
+        const compressed = await compressImage(file);
+        const newImg: AttachedImage = {
+          id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          dataUrl: compressed.dataUrl,
+          name: compressed.fileName,
+          size: formatBytes(compressed.compressedSize),
+        };
+        setAttachedImages(prev => [...prev, newImg]);
+      }
+    } catch (err: any) {
+      toast.error(`Failed to process image: ${err.message || 'Unknown error'}`);
+    } finally {
+      setIsCompressingImage(false);
+    }
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const imageFiles = extractImagesFromClipboard(e);
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      await processImageFiles(imageFiles);
+    }
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      const files = Array.from(e.target.files);
+      processImageFiles(files);
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveAttachedImage = (id: string) => {
+    setAttachedImages(prev => prev.filter(img => img.id !== id));
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+      if (files.length > 0) {
+        await processImageFiles(files);
+      }
+    }
+  };
+
   const handleChatAreaClick = useCallback((e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
+
+    // Check for "Expand Full View" button
     const btn = target.closest<HTMLElement>('.jarvis-mermaid-expand-btn, .jarvis-mermaid-overlay-btn');
     if (btn) {
       e.preventDefault();
@@ -1782,8 +1871,12 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
   };
 
   const handleSend = async (text?: string) => {
-    const messageText = (text || input).trim();
-    if (!messageText || isLoading) return;
+    const rawText = (text || input).trim();
+    const hasImages = attachedImages.length > 0;
+    if ((!rawText && !hasImages) || isLoading) return;
+
+    const messageText = rawText || 'Analyze this image and explain the architecture and key components.';
+    const messageImages = attachedImages.map(img => img.dataUrl);
 
     if (!backendStatus?.online) {
       // Re-check backend before giving up
@@ -1799,6 +1892,7 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
       id: `user-${Date.now()}`,
       role: 'user',
       content: messageText,
+      images: messageImages.length > 0 ? messageImages : undefined,
       timestamp: Date.now(),
     };
 
@@ -1813,6 +1907,7 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
 
     updateActiveMessages(prev => [...prev, userMessage, thinkingMessage]);
     setInput('');
+    setAttachedImages([]);
     setIsLoading(true);
     // Smoothly scroll down immediately when the user sends a message
     scrollToBottom('smooth');
@@ -1827,8 +1922,12 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
     try {
       const chatHistory: ChatMessage[] = messages
         .filter(m => !m.isError && !m.isStreaming)
-        .map(m => ({ role: m.role, content: m.content }));
-      chatHistory.push({ role: 'user', content: messageText });
+        .map(m => ({ role: m.role, content: m.content, images: m.images }));
+      chatHistory.push({
+        role: 'user',
+        content: messageText,
+        images: messageImages.length > 0 ? messageImages : undefined,
+      });
 
       let capturedRouting: any = null;
       let capturedToolEvent: any = null;
@@ -1836,6 +1935,7 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
       const sendOptions: any = {
         model: selectedModel.id || backendStatus?.model,
         provider: backendStatus?.provider,
+        images: messageImages.length > 0 ? messageImages : undefined,
         signal: controller.signal,
         onRouting: (routingInfo: any) => {
           capturedRouting = routingInfo;
@@ -1931,7 +2031,7 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // Shift + Enter sends the message; normal Enter creates a newline
-    if (e.key === 'Enter' && e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
@@ -2216,177 +2316,62 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
                 className="text-[8.5px] tech-readout text-red-400 bg-red-950/40 hover:bg-red-950/70 border border-red-500/50 hover:border-red-400 shadow-[0_0_10px_rgba(239,68,68,0.25)] px-2 py-0.5 rounded flex items-center gap-1.5 font-mono tracking-wider flex-shrink-0 cursor-pointer transition-all group active:scale-[0.98]"
                 title="Click to select or configure AI Models (OpenRouter)"
               >
-                        <svg className="w-2.5 h-2.5 flex-shrink-0 group-hover:scale-110 transition-transform drop-shadow-[0_0_6px_rgba(0,243,255,0.8)]" viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="12" cy="12" r="10" stroke="#00f3ff" strokeOpacity="0.9" />
-                          <circle cx="12" cy="12" r="7.5" stroke="#38bdf8" strokeOpacity="0.6" strokeWidth="1" />
-                          <path d="M12 2v2.5" stroke="#00f3ff" />
-                          <path d="M12 19.5v2.5" stroke="#00f3ff" />
-                          <path d="M2 12h2.5" stroke="#00f3ff" />
-                          <path d="M19.5 12h2.5" stroke="#00f3ff" />
-                          <polygon points="12,18 6.8,8.2 17.2,8.2" stroke="#00f3ff" strokeWidth="1.6" fill="#0891b2" fillOpacity="0.4" />
-                          <polygon points="12,15.5 8.2,8.8 15.8,8.8" stroke="#ffffff" strokeWidth="1.2" fill="#ffffff" fillOpacity="0.95" />
-                        </svg>
-                        <span className="font-semibold text-red-400 truncate max-w-[130px]">
-                          {selectedModel.name.toUpperCase()}
-                        </span>
-                        <ChevronDown className="w-2.5 h-2.5 text-red-400 opacity-70 group-hover:opacity-100 transition-opacity" />
-                      </button>
+                <svg className="w-2.5 h-2.5 flex-shrink-0 group-hover:scale-110 transition-transform drop-shadow-[0_0_6px_rgba(0,243,255,0.8)]" viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" stroke="#00f3ff" strokeOpacity="0.9" />
+                  <circle cx="12" cy="12" r="7.5" stroke="#38bdf8" strokeOpacity="0.6" strokeWidth="1" />
+                  <path d="M12 2v2.5" stroke="#00f3ff" />
+                  <path d="M12 19.5v2.5" stroke="#00f3ff" />
+                  <path d="M2 12h2.5" stroke="#00f3ff" />
+                  <path d="M19.5 12h2.5" stroke="#00f3ff" />
+                  <polygon points="12,18 6.8,8.2 17.2,8.2" stroke="#00f3ff" strokeWidth="1.6" fill="#0891b2" fillOpacity="0.4" />
+                  <polygon points="12,15.5 8.2,8.8 15.8,8.8" stroke="#ffffff" strokeWidth="1.2" fill="#ffffff" fillOpacity="0.95" />
+                </svg>
+                <span className="font-semibold text-red-400 truncate max-w-[130px]">
+                  {selectedModel.name.toUpperCase()}
+                </span>
+                <ChevronDown className="w-2.5 h-2.5 text-red-400 opacity-70 group-hover:opacity-100 transition-opacity" />
+              </button>
 
-                      {/* Routing Mode Selector */}
-                      <div className="relative flex-shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowRoutingMenu(prev => !prev);
-                            setShowStackDrawer(false);
-                            setShowSidebar(false);
-                          }}
-                          className="text-[8.5px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50 shadow-[0_0_8px_rgba(0,243,255,0.12)] flex-shrink-0"
-                          title="Routing Mode: Click to switch between Auto (JEV), Specialized Modes, or Custom Stack"
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-pulse" />
-                          <span className="font-medium whitespace-nowrap">
-                            {routingMode === 'auto'
-                              ? '⚡ JEV AUTO'
-                              : routingMode === 'explicit_templates'
-                                ? `◈ PROTOCOLS (${explicitTemplates.length})`
-                                : routingMode.toUpperCase().replace('_', ' ')}
-                          </span>
-                          <ChevronDown className="w-2.5 h-2.5 opacity-70 text-neon-cyan" />
-                        </button>
+              {/* Routing Mode Selector */}
+              <div className="relative flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRoutingMenu(prev => !prev);
+                    setShowStackDrawer(false);
+                    setShowSidebar(false);
+                  }}
+                  className="text-[8.5px] tech-readout px-2 py-0.5 rounded flex items-center gap-1 border transition-all cursor-pointer text-neon-cyan bg-neon-cyan/10 border-neon-cyan/30 hover:bg-neon-cyan/20 hover:border-neon-cyan/50 shadow-[0_0_8px_rgba(0,243,255,0.12)] flex-shrink-0"
+                  title="Routing Mode: Click to switch between Auto (JEV), Specialized Modes, or Custom Stack"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-pulse" />
+                  <span className="font-medium whitespace-nowrap">
+                    {routingMode === 'auto'
+                      ? '⚡ JEV AUTO'
+                      : routingMode === 'explicit_templates'
+                        ? `◈ PROTOCOLS (${explicitTemplates.length})`
+                        : routingMode.toUpperCase().replace('_', ' ')}
+                  </span>
+                  <ChevronDown className="w-2.5 h-2.5 opacity-70 text-neon-cyan" />
+                </button>
 
-                        {/* Stark Directives Hologram Menu */}
-                        <AnimatePresence>
-                          {showRoutingMenu && (
-                            <>
-                              <div
-                                className="fixed inset-0 z-40"
-                                onClick={() => setShowRoutingMenu(false)}
-                              />
-                              <motion.div
-                                initial={{ opacity: 0, scale: 0.94, y: -6 }}
-                                animate={{ opacity: 1, scale: 1, y: 0 }}
-                                exit={{ opacity: 0, scale: 0.94, y: -6 }}
-                                transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-                                className="absolute left-0 sm:left-auto sm:right-[-40px] top-full mt-1.5 w-[330px] rounded-xl bg-black/95 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs z-50"
-                              >
-                                <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-neon-cyan to-transparent opacity-80" />
-
-                                <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between border-b border-neon-cyan/20 bg-neon-cyan/[0.04]">
-                                  <div className="flex items-center gap-2">
-                                    <span className="relative flex h-2 w-2">
-                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-neon-cyan opacity-75" />
-                                      <span className="relative inline-flex rounded-full h-2 w-2 bg-neon-cyan" />
-                                    </span>
-                                    <span className="text-[11px] font-bold tracking-widest text-neon-cyan font-mono flex items-center gap-1.5">
-                                      <span>◈ JARVIS DIRECTIVES</span>
-                                    </span>
-                                  </div>
-
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-[8.5px] font-mono text-neon-cyan/80 bg-neon-cyan/10 border border-neon-cyan/30 px-1.5 py-0.5 rounded tracking-wider">
-                                      {routingMode === 'explicit_templates' ? 'CUSTOM' : routingMode.toUpperCase().replace('_', ' ')}
-                                    </span>
-                                    <button
-                                      onClick={() => setShowRoutingMenu(false)}
-                                      className="text-muted-foreground hover:text-neon-cyan p-0.5 transition-colors cursor-pointer"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                <div className="p-3 space-y-2">
-                                  <div className="grid grid-cols-2 gap-1.5">
-                                    {ROUTING_MODES.map(m => {
-                                      const isSelected = routingMode === m.id;
-                                      return (
-                                        <button
-                                          key={m.id}
-                                          type="button"
-                                          title={m.desc}
-                                          onClick={() => {
-                                            setRoutingMode(m.id);
-                                            setShowRoutingMenu(false);
-                                          }}
-                                          className={`px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between group cursor-pointer ${isSelected
-                                            ? 'bg-neon-cyan/15 border-neon-cyan/60 text-foreground shadow-[0_0_12px_rgba(0,243,255,0.2)] font-semibold'
-                                            : 'bg-muted/10 border-glass-border/40 hover:border-neon-cyan/30 text-muted-foreground hover:text-foreground'
-                                            }`}
-                                        >
-                                          <div className="flex items-center gap-1.5 min-w-0">
-                                            <span className="text-xs flex-shrink-0">{m.icon}</span>
-                                            <span className="font-mono text-[9px] font-semibold tracking-wide truncate">
-                                              {m.label.toUpperCase()}
-                                            </span>
-                                          </div>
-                                          <span className={`text-[9px] ${isSelected ? 'text-neon-cyan' : 'text-muted-foreground/30 group-hover:text-muted-foreground'}`}>
-                                            {isSelected ? '◈' : '◇'}
-                                          </span>
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-
-                                  <div className="pt-1.5 border-t border-neon-cyan/20">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setShowRoutingMenu(false);
-                                        setShowStackDrawer(true);
-                                        setShowSidebar(false);
-                                        setRoutingMode('explicit_templates');
-                                      }}
-                                      className={`w-full px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between cursor-pointer ${routingMode === 'explicit_templates'
-                                        ? 'bg-neon-cyan/20 border-neon-cyan/50 text-foreground shadow-[0_0_10px_rgba(0,243,255,0.25)]'
-                                        : 'bg-neon-cyan/[0.04] border-neon-cyan/20 hover:border-neon-cyan/40 text-muted-foreground hover:text-foreground'
-                                        }`}
-                                    >
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <span className="text-neon-cyan text-xs">◈</span>
-                                        <span className="font-mono text-[9.5px] font-semibold tracking-wider text-neon-cyan truncate">
-                                          CUSTOM PROTOCOL MATRIX...
-                                        </span>
-                                      </div>
-                                      <ChevronRight className="w-3.5 h-3.5 text-neon-cyan/80 flex-shrink-0" />
-                                    </button>
-                                  </div>
-                                </div>
-                              </motion.div>
-                            </>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    </div>
-
-                    {/* Lab context telemetry readout */}
-                    <p className="text-[9.5px] text-muted-foreground/60 tech-readout truncate ml-auto">
-                      {labContextLoaded
-                        ? `${labContextRef.current?.projects?.length ?? 0} proj • ${labContextRef.current?.captures?.length ?? 0} cap`
-                        : 'Loading lab...'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Stark Arc-Reactor Neural Protocols Hologram (Floating Popover) */}
+                {/* Stark Directives Hologram Menu */}
                 <AnimatePresence>
-                  {showStackDrawer && (
+                  {showRoutingMenu && (
                     <>
                       <div
                         className="fixed inset-0 z-40"
-                        onClick={() => setShowStackDrawer(false)}
+                        onClick={() => setShowRoutingMenu(false)}
                       />
                       <motion.div
                         initial={{ opacity: 0, scale: 0.94, y: -6 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.94, y: -6 }}
                         transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-                        className="absolute right-3 top-14 z-50 w-[330px] rounded-xl bg-black/92 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs"
+                        className="absolute left-0 sm:left-auto sm:right-[-40px] top-full mt-1.5 w-[330px] rounded-xl bg-black/95 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs z-50"
                       >
-                        {/* Holographic HUD Top Glow */}
                         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-neon-cyan to-transparent opacity-80" />
 
-                        {/* Hologram Header */}
                         <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between border-b border-neon-cyan/20 bg-neon-cyan/[0.04]">
                           <div className="flex items-center gap-2">
                             <span className="relative flex h-2 w-2">
@@ -2394,22 +2379,16 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
                               <span className="relative inline-flex rounded-full h-2 w-2 bg-neon-cyan" />
                             </span>
                             <span className="text-[11px] font-bold tracking-widest text-neon-cyan font-mono flex items-center gap-1.5">
-                              <span>◈ NEURAL PROTOCOLS</span>
+                              <span>◈ JARVIS DIRECTIVES</span>
                             </span>
                           </div>
 
                           <div className="flex items-center gap-2">
-                            {routingMode === 'explicit_templates' ? (
-                              <span className="text-[8.5px] font-mono text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/40 px-1.5 py-0.5 rounded tracking-wider shadow-[0_0_8px_rgba(0,243,255,0.3)]">
-                                ENGAGED
-                              </span>
-                            ) : (
-                              <span className="text-[8.5px] font-mono text-muted-foreground/60 px-1.5 py-0.5 rounded border border-glass-border">
-                                STANDBY
-                              </span>
-                            )}
+                            <span className="text-[8.5px] font-mono text-neon-cyan/80 bg-neon-cyan/10 border border-neon-cyan/30 px-1.5 py-0.5 rounded tracking-wider">
+                              {routingMode === 'explicit_templates' ? 'CUSTOM' : routingMode.toUpperCase().replace('_', ' ')}
+                            </span>
                             <button
-                              onClick={() => setShowStackDrawer(false)}
+                              onClick={() => setShowRoutingMenu(false)}
                               className="text-muted-foreground hover:text-neon-cyan p-0.5 transition-colors cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -2417,605 +2396,840 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
                           </div>
                         </div>
 
-                        {/* Hologram Protocol Tiles */}
-                        <div className="p-3 space-y-2.5">
+                        <div className="p-3 space-y-2">
                           <div className="grid grid-cols-2 gap-1.5">
-                            {CANONICAL_TEMPLATES.map(tmpl => {
-                              const isChecked = explicitTemplates.includes(tmpl.id);
-                              const isCore = tmpl.id === 'core';
+                            {ROUTING_MODES.map(m => {
+                              const isSelected = routingMode === m.id;
                               return (
                                 <button
-                                  key={tmpl.id}
+                                  key={m.id}
                                   type="button"
-                                  disabled={isCore}
+                                  title={m.desc}
                                   onClick={() => {
-                                    if (isCore) return;
-                                    setExplicitTemplates(prev =>
-                                      prev.includes(tmpl.id)
-                                        ? prev.filter(id => id !== tmpl.id)
-                                        : [...prev, tmpl.id]
-                                    );
+                                    setRoutingMode(m.id);
+                                    setShowRoutingMenu(false);
                                   }}
-                                  className={`px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between group ${isChecked
-                                    ? 'bg-neon-cyan/15 border-neon-cyan/60 text-foreground shadow-[0_0_12px_rgba(0,243,255,0.2)]'
+                                  className={`px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between group cursor-pointer ${isSelected
+                                    ? 'bg-neon-cyan/15 border-neon-cyan/60 text-foreground shadow-[0_0_12px_rgba(0,243,255,0.2)] font-semibold'
                                     : 'bg-muted/10 border-glass-border/40 hover:border-neon-cyan/30 text-muted-foreground hover:text-foreground'
-                                    } ${isCore ? 'opacity-90 cursor-not-allowed' : 'cursor-pointer'}`}
+                                    }`}
                                 >
                                   <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className={`text-[10px] ${isChecked ? 'text-neon-cyan' : 'text-muted-foreground/40 group-hover:text-muted-foreground'}`}>
-                                      {isChecked ? '◈' : '◇'}
-                                    </span>
+                                    <span className="text-xs flex-shrink-0">{m.icon}</span>
                                     <span className="font-mono text-[9px] font-semibold tracking-wide truncate">
-                                      {tmpl.name}
+                                      {m.label.toUpperCase()}
                                     </span>
                                   </div>
-                                  {isCore && (
-                                    <span className="text-[7.5px] font-mono text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 px-1 rounded flex-shrink-0">
-                                      LOCK
-                                    </span>
-                                  )}
+                                  <span className={`text-[9px] ${isSelected ? 'text-neon-cyan' : 'text-muted-foreground/30 group-hover:text-muted-foreground'}`}>
+                                    {isSelected ? '◈' : '◇'}
+                                  </span>
                                 </button>
                               );
                             })}
                           </div>
 
-                          {/* Hologram Arc Sequence Line */}
-                          <div className="flex items-center justify-between px-2 py-1 rounded bg-neon-cyan/[0.04] border border-neon-cyan/20 text-[9px] font-mono text-muted-foreground">
-                            <span className="text-neon-cyan/80">ACTIVE: [{explicitTemplates.length}]</span>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setExplicitTemplates(CANONICAL_TEMPLATES.map(t => t.id))}
-                                className="hover:text-neon-cyan underline cursor-pointer"
-                              >
-                                All
-                              </button>
-                              <span>/</span>
-                              <button
-                                type="button"
-                                onClick={() => setExplicitTemplates(['core'])}
-                                className="hover:text-neon-cyan underline cursor-pointer"
-                              >
-                                Reset
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Action Row */}
-                          <div className="flex items-center gap-2 pt-0.5">
+                          <div className="pt-1.5 border-t border-neon-cyan/20">
                             <button
                               type="button"
                               onClick={() => {
+                                setShowRoutingMenu(false);
+                                setShowStackDrawer(true);
+                                setShowSidebar(false);
                                 setRoutingMode('explicit_templates');
-                                setShowStackDrawer(false);
                               }}
-                              className="flex-1 py-1.5 rounded-lg bg-gradient-to-r from-neon-cyan via-cyan-400 to-neon-purple text-black font-bold text-[11px] hover:opacity-95 transition-all cursor-pointer shadow-[0_0_15px_rgba(0,243,255,0.4)] flex items-center justify-center gap-1.5 tracking-wider"
+                              className={`w-full px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between cursor-pointer ${routingMode === 'explicit_templates'
+                                ? 'bg-neon-cyan/20 border-neon-cyan/50 text-foreground shadow-[0_0_10px_rgba(0,243,255,0.25)]'
+                                : 'bg-neon-cyan/[0.04] border-neon-cyan/20 hover:border-neon-cyan/40 text-muted-foreground hover:text-foreground'
+                                }`}
                             >
-                              <Zap className="w-3 h-3 fill-black" /> ENGAGE PROTOCOLS
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-neon-cyan text-xs">◈</span>
+                                <span className="font-mono text-[9.5px] font-semibold tracking-wider text-neon-cyan truncate">
+                                  CUSTOM PROTOCOL MATRIX...
+                                </span>
+                              </div>
+                              <ChevronRight className="w-3.5 h-3.5 text-neon-cyan/80 flex-shrink-0" />
                             </button>
-                            {routingMode === 'explicit_templates' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRoutingMode('auto');
-                                  setShowStackDrawer(false);
-                                }}
-                                className="px-2.5 py-1.5 rounded-lg border border-glass-border hover:bg-muted/30 text-muted-foreground hover:text-foreground text-[10px] font-mono transition-colors cursor-pointer"
-                                title="Switch back to Autonomous JEV Routing"
-                              >
-                                STANDBY
-                              </button>
-                            )}
                           </div>
                         </div>
                       </motion.div>
                     </>
                   )}
                 </AnimatePresence>
+              </div>
+            </div>
 
-                {/* Main Body: 2-Pane Split (Wide >= 680px) or Single Pane with Slide-Over (Compact < 680px) */}
-                <div className="flex-1 flex overflow-hidden min-h-0 relative">
-                  {/* Side-by-side Left Sidebar (Docked when wide & showSidebar) */}
-                  {showSidebar && activeWidth >= 680 && (
-                    <div className="w-64 border-r border-neon-cyan/15 flex-shrink-0 flex flex-col h-full bg-background/95 z-10 animate-in fade-in slide-in-from-left-2 duration-150">
-                      <JarvisChatSidebar
-                        folders={folders}
-                        sessions={sessions}
-                        activeSessionId={activeSessionId}
-                        onSelectSession={setActiveSessionId}
-                        onNewChat={handleNewChat}
-                        onCreateFolder={handleCreateFolder}
-                        onRenameFolder={handleRenameFolder}
-                        onDeleteFolder={handleDeleteFolder}
-                        onDeleteSession={handleDeleteSession}
-                        onRenameSession={handleRenameSession}
-                        onMoveSession={handleMoveSession}
-                        onTogglePinSession={handleTogglePinSession}
-                        isCompactMode={false}
-                      />
-                    </div>
-                  )}
+            {/* Lab context telemetry readout */}
+            <p className="text-[9.5px] text-muted-foreground/60 tech-readout truncate ml-auto">
+              {labContextLoaded
+                ? `${labContextRef.current?.projects?.length ?? 0} proj • ${labContextRef.current?.captures?.length ?? 0} cap`
+                : 'Loading lab...'}
+            </p>
+          </div>
+        </div>
 
-                  {/* Compact Slide-over Overlay Sidebar (When activeWidth < 680 & showSidebar) */}
-                  <AnimatePresence>
-                    {showSidebar && activeWidth < 680 && (
-                      <>
-                        <motion.div
-                          key="sidebar-backdrop"
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          exit={{ opacity: 0 }}
-                          transition={{ duration: 0.15 }}
-                          onClick={() => setShowSidebar(false)}
-                          className="absolute inset-0 bg-black/60 backdrop-blur-xs z-30 cursor-pointer"
-                        />
-                        <motion.div
-                          key="sidebar-drawer"
-                          initial={{ x: '-100%' }}
-                          animate={{ x: 0 }}
-                          exit={{ x: '-100%' }}
-                          transition={{ type: 'spring', damping: 26, stiffness: 320 }}
-                          className="absolute top-0 bottom-0 left-0 w-72 max-w-[85%] z-40 shadow-2xl flex flex-col h-full border-r border-neon-cyan/30"
-                        >
-                          <JarvisChatSidebar
-                            folders={folders}
-                            sessions={sessions}
-                            activeSessionId={activeSessionId}
-                            onSelectSession={setActiveSessionId}
-                            onNewChat={handleNewChat}
-                            onCreateFolder={handleCreateFolder}
-                            onRenameFolder={handleRenameFolder}
-                            onDeleteFolder={handleDeleteFolder}
-                            onDeleteSession={handleDeleteSession}
-                            onRenameSession={handleRenameSession}
-                            onMoveSession={handleMoveSession}
-                            onTogglePinSession={handleTogglePinSession}
-                            onClose={() => setShowSidebar(false)}
-                            isCompactMode={true}
-                          />
-                        </motion.div>
-                      </>
+        {/* Stark Arc-Reactor Neural Protocols Hologram (Floating Popover) */}
+        <AnimatePresence>
+          {showStackDrawer && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowStackDrawer(false)}
+              />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.94, y: -6 }}
+                transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+                className="absolute right-3 top-14 z-50 w-[330px] rounded-xl bg-black/92 backdrop-blur-2xl border border-neon-cyan/40 shadow-[0_0_30px_rgba(0,243,255,0.22),0_20px_40px_rgba(0,0,0,0.85)] overflow-hidden text-xs"
+              >
+                {/* Holographic HUD Top Glow */}
+                <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-neon-cyan to-transparent opacity-80" />
+
+                {/* Hologram Header */}
+                <div className="px-3.5 pt-2.5 pb-2 flex items-center justify-between border-b border-neon-cyan/20 bg-neon-cyan/[0.04]">
+                  <div className="flex items-center gap-2">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-neon-cyan opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-neon-cyan" />
+                    </span>
+                    <span className="text-[11px] font-bold tracking-widest text-neon-cyan font-mono flex items-center gap-1.5">
+                      <span>◈ NEURAL PROTOCOLS</span>
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {routingMode === 'explicit_templates' ? (
+                      <span className="text-[8.5px] font-mono text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/40 px-1.5 py-0.5 rounded tracking-wider shadow-[0_0_8px_rgba(0,243,255,0.3)]">
+                        ENGAGED
+                      </span>
+                    ) : (
+                      <span className="text-[8.5px] font-mono text-muted-foreground/60 px-1.5 py-0.5 rounded border border-glass-border">
+                        STANDBY
+                      </span>
                     )}
-                  </AnimatePresence>
-
-                  {/* Right Pane: Chat Subheader Breadcrumb + Message Stream + Input */}
-                  <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-background/50">
-                    {/* Chat Session Sub-Header Breadcrumb */}
-                    <div className="px-3 py-1.5 border-b border-neon-cyan/10 bg-muted/10 flex items-center justify-between text-xs flex-shrink-0">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <button
-                          onClick={() => setShowSidebar(s => !s)}
-                          className={`p-1 rounded-md transition-all cursor-pointer ${
-                            showSidebar ? 'text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/30' : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                          }`}
-                          title={showSidebar ? 'Hide Sessions Sidebar' : 'Show Sessions & Folders'}
-                        >
-                          <PanelLeft className="w-3.5 h-3.5" />
-                        </button>
-
-                        <div className="flex items-center gap-1.5 text-[11px] truncate">
-                          {activeFolder ? (
-                            <>
-                              <span className="text-neon-cyan/80 font-medium flex items-center gap-1 truncate">
-                                <Folder className="w-3 h-3 text-neon-cyan" />
-                                {activeFolder.name}
-                              </span>
-                              <span className="text-muted-foreground/40 font-mono">/</span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="text-muted-foreground/70 font-mono">CHATS</span>
-                              <span className="text-muted-foreground/40 font-mono">/</span>
-                            </>
-                          )}
-                          {isEditingHeaderTitle ? (
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="text"
-                                value={headerTitleInput}
-                                autoFocus
-                                onChange={e => setHeaderTitleInput(e.target.value)}
-                                onKeyDown={e => {
-                                  if (e.key === 'Enter') handleCommitHeaderRename();
-                                  if (e.key === 'Escape') setIsEditingHeaderTitle(false);
-                                }}
-                                onBlur={handleCommitHeaderRename}
-                                className="bg-muted/40 text-foreground px-1.5 py-0.5 rounded border border-neon-cyan/50 text-[11px] focus:outline-none min-w-[140px]"
-                              />
-                              <button
-                                onClick={handleCommitHeaderRename}
-                                className="text-neon-cyan hover:text-neon-cyan/80 p-0.5 cursor-pointer"
-                                title="Save Title"
-                              >
-                                <Check className="w-3 h-3" />
-                              </button>
-                            </div>
-                          ) : (
-                            <div
-                              onClick={handleStartHeaderRename}
-                              className="group/title flex items-center gap-1 cursor-pointer hover:text-neon-cyan transition-colors"
-                              title="Click to rename chat title"
-                            >
-                              <span className="text-foreground group-hover/title:text-neon-cyan font-medium truncate max-w-[200px]">
-                                {activeSession?.title || 'Current Mission'}
-                              </span>
-                              <Edit2 className="w-2.5 h-2.5 opacity-0 group-hover/title:opacity-80 text-neon-cyan transition-opacity flex-shrink-0" />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 flex-shrink-0">
-                        <span className="text-[10px] font-mono text-muted-foreground/50">
-                          {messages.length} msgs
-                        </span>
-                        <button
-                          onClick={() => handleNewChat(activeFolder?.id || null)}
-                          className="text-neon-cyan hover:underline text-[10px] font-medium flex items-center gap-1 cursor-pointer pl-1"
-                          title="New Chat in this section"
-                        >
-                          <Plus className="w-3 h-3" /> New
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Messages Area */}
-                    <div
-                      ref={messagesContainerRef}
-                      className="flex-1 overflow-y-auto pl-4 pr-3 py-3 space-y-4 min-h-0 mr-1"
-                      onClick={handleChatAreaClick}
-                >
-                  {/* Backend offline state */}
-                  {!backendStatus?.online && (
-                    <div className="flex flex-col items-center justify-center h-full gap-3 text-center py-8">
-                      <div className="w-12 h-12 rounded-2xl bg-neon-cyan/10 border border-neon-cyan/20 flex items-center justify-center">
-                        <Bot className="w-6 h-6 text-neon-cyan" />
-                      </div>
-                      <p className="text-sm text-muted-foreground">Start the Python backend to connect JARVIS</p>
-                      <div className="glass-panel p-3 rounded-lg text-left space-y-1.5 max-w-xs">
-                        <p className="text-[10px] text-neon-cyan tech-readout">SETUP INSTRUCTIONS</p>
-                        <p className="text-[11px] text-muted-foreground font-mono">
-                          1. Add your API key in <span className="text-neon-amber">jarvis-backend/.env</span>
-                        </p>
-                        <p className="text-[11px] text-muted-foreground font-mono">
-                          2. Run <span className="text-neon-green">python run.py</span> in jarvis-backend/
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => pollBackend()}
-                        className="text-xs text-neon-cyan hover:underline flex items-center gap-1 mt-1"
-                      >
-                        <Zap className="w-3 h-3" /> Retry Connection
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Welcome / Suggested prompts */}
-                  {backendStatus?.online && messages.length === 0 && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="space-y-4"
+                    <button
+                      onClick={() => setShowStackDrawer(false)}
+                      className="text-muted-foreground hover:text-neon-cyan p-0.5 transition-colors cursor-pointer"
                     >
-                      <div className="text-center space-y-1 pb-2">
-                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-neon-cyan/10 border border-neon-cyan/20">
-                          <Sparkles className="w-3 h-3 text-neon-cyan" />
-                          <span className="text-xs text-neon-cyan font-medium">
-                            JARVIS Core Online ({backendStatus.model || 'default'})
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          Your lab data is loaded into the agent graph with live streaming enabled.
-                        </p>
-                      </div>
-                      <div className="grid grid-cols-1 gap-1.5">
-                        {SUGGESTED_PROMPTS.slice(0, 4).map((prompt, i) => (
-                          <motion.button
-                            key={i}
-                            initial={{ opacity: 0, x: -10 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ delay: i * 0.05 }}
-                            onClick={() => handleSend(prompt)}
-                            className="text-left px-3 py-2.5 rounded-xl bg-muted/10 hover:bg-neon-cyan/8 border border-muted/20 hover:border-neon-cyan/25 text-xs text-muted-foreground hover:text-foreground transition-all duration-200 group"
-                          >
-                            <span className="text-neon-cyan/40 group-hover:text-neon-cyan mr-1.5">›</span>
-                            {prompt}
-                          </motion.button>
-                        ))}
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {/* Chat Messages */}
-                  {messages.map(msg => (
-                    <motion.div
-                      key={msg.id}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.2 }}
-                      className={`flex gap-3 group ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                    >
-                      {msg.role === 'assistant' && (
-                        <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-neon-cyan/25 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center flex-shrink-0 mt-0.5 shadow-[0_0_10px_rgba(0,243,255,0.2)]">
-                          <FuturisticBotIcon className="w-3.5 h-3.5 text-neon-cyan" />
-                        </div>
-                      )}
-
-                      <div className={`max-w-[85%] ${msg.role === 'user' ? 'order-first' : ''}`}>
-                        <div
-                          className={`rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed ${msg.role === 'user'
-                            ? `bg-muted/15 border ${getThemeBorderClass()} text-foreground rounded-br-sm`
-                            : msg.isError
-                              ? 'bg-red-500/10 border border-red-500/30 text-red-300 rounded-bl-sm'
-                              : 'bg-muted/15 border border-muted/20 text-foreground/90 rounded-bl-sm'
-                            }`}
-                        >
-                          {/* High-Tech Searching SVG (Only visible during active searching) */}
-                          {msg.toolEvent?.status === 'searching' && (
-                            <div className="flex items-center gap-2.5 py-1.5 px-3 rounded-lg bg-neon-cyan/5 border border-neon-cyan/25 mb-2.5">
-                              {/* Animated Cyber Radar SVG */}
-                              <svg className="w-4 h-4 text-neon-cyan animate-spin flex-shrink-0" viewBox="0 0 24 24" fill="none" style={{ animationDuration: '3s' }}>
-                                <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 4" className="opacity-40" />
-                                <circle cx="12" cy="12" r="6" stroke="currentColor" strokeWidth="1.5" className="opacity-70" />
-                                <circle cx="12" cy="12" r="2" fill="currentColor" />
-                                <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                              </svg>
-                              <div className="flex items-center gap-1.5 text-[11px] font-mono text-neon-cyan tracking-wide">
-                                <span>SEARCHING THE WEB</span>
-                                <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-ping" />
-                              </div>
-                              {msg.toolEvent.query && (
-                                <span className="text-[10px] font-mono text-muted-foreground/75 truncate max-w-[200px] sm:max-w-[320px]">
-                                  • "{msg.toolEvent.query}"
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Animated Synthesis Status (After search completes while LLM prepares response) */}
-                          {!msg.content && msg.toolEvent?.status === 'completed' && msg.isStreaming && (
-                            <div className="flex items-center gap-2.5 py-1 px-1">
-                              <div className="relative flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-neon-cyan opacity-75" />
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-neon-cyan shadow-[0_0_8px_#00f3ff]" />
-                              </div>
-                              <div className="flex items-center gap-2 text-xs font-mono text-neon-cyan tracking-wide">
-                                <span className="font-semibold animate-pulse">SYNTHESIZING SEARCH DATA...</span>
-                                <span className="text-[10px] text-muted-foreground/60 hidden sm:inline">
-                                  GROUNDING RESPONSE
-                                </span>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Initial Token Streaming Status (Before any tools or tokens) */}
-                          {!msg.content && !msg.toolEvent && msg.isStreaming && (
-                            <div className="flex items-center gap-2 py-1">
-                              <span className="w-2 h-2 rounded-full bg-neon-cyan animate-ping" />
-                              <span className="text-xs text-muted-foreground tech-readout">STREAMING TOKENS...</span>
-                            </div>
-                          )}
-
-                          {/* Markdown Content */}
-                          {msg.content ? (
-                            <div
-                              className="jarvis-markdown"
-                              dangerouslySetInnerHTML={{
-                                __html: renderMarkdown(msg.content),
-                              }}
-                            />
-                          ) : null}
-                        </div>
-
-                        {/* Footer: Minimalistic JEV Route badge, Eye Search Sources button & Copy button */}
-                        {msg.role === 'assistant' && (
-                          <div className="flex flex-col gap-1.5 mt-1 ml-1">
-                            <div className="flex items-center gap-2">
-                              {/* Minimalistic Route Indicator without prefix icons */}
-                              {msg.routing?.templates && msg.routing.templates.length > 0 && (
-                                <span
-                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider bg-neon-cyan/8 border border-neon-cyan/25 text-neon-cyan/80 shadow-[0_0_8px_rgba(0,243,255,0.08)]"
-                                  title={`Routing Source: ${msg.routing.source || 'jev'} | Active Templates: ${msg.routing.templates.join(', ')}`}
-                                >
-                                  <span className="opacity-70 text-[8px] font-sans">
-                                    {msg.routing.jev_invoked ? 'JEV ROUTE:' : 'PROTOCOL:'}
-                                  </span>
-                                  <span className="font-semibold text-foreground/90">
-                                    {msg.routing.templates.filter(t => t !== 'core').join(' + ').toUpperCase() || 'CORE'}
-                                  </span>
-                                </span>
-                              )}
-
-                              {/* Designed Eye Icon: Inspect what the LLM searched & cited sources */}
-                              {(() => {
-                                const sources = extractSourcesFromMessage(msg.content);
-                                const hasSearchInfo = Boolean(msg.toolEvent?.query || sources.length > 0);
-                                if (!hasSearchInfo) return null;
-                                const isExpanded = expandedSearchesMsgId === msg.id;
-                                return (
-                                  <button
-                                    type="button"
-                                    onClick={() => setExpandedSearchesMsgId(prev => prev === msg.id ? null : msg.id)}
-                                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider transition-all cursor-pointer ${isExpanded
-                                      ? 'bg-neon-cyan/20 text-neon-cyan border border-neon-cyan/40 shadow-[0_0_8px_rgba(0,243,255,0.2)]'
-                                      : 'bg-muted/15 hover:bg-neon-cyan/10 text-muted-foreground/70 hover:text-neon-cyan border border-muted/25 hover:border-neon-cyan/30'
-                                      }`}
-                                    title={isExpanded ? 'Hide Web Searches & Sources' : 'Inspect Web Searches & Sources'}
-                                  >
-                                    {isExpanded ? (
-                                      <EyeOff className="w-3 h-3 text-neon-cyan" />
-                                    ) : (
-                                      <Eye className="w-3 h-3" />
-                                    )}
-                                    <span>
-                                      {sources.length > 0 ? `${sources.length} SOURCES` : 'SEARCHES'}
-                                    </span>
-                                  </button>
-                                );
-                              })()}
-
-                              {/* Copy button */}
-                              {!msg.isStreaming && msg.content && (
-                                <button
-                                  onClick={() => handleCopy(msg.id, msg.content)}
-                                  className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground/50 hover:text-muted-foreground flex items-center gap-1 text-[10px] cursor-pointer"
-                                  title="Copy response"
-                                >
-                                  {copiedId === msg.id ? <Check className="w-3 h-3 text-neon-green" /> : <Copy className="w-3 h-3" />}
-                                  {copiedId === msg.id ? 'Copied' : 'Copy'}
-                                </button>
-                              )}
-                            </div>
-
-                            {/* Expanded Searches Drawer */}
-                            {expandedSearchesMsgId === msg.id && (() => {
-                              const sources = extractSourcesFromMessage(msg.content);
-                              return (
-                                <div className="p-2.5 rounded-xl border border-neon-cyan/25 bg-background/95 backdrop-blur-md shadow-[0_0_15px_rgba(0,243,255,0.08)] text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                                  <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-neon-cyan/15">
-                                    <div className="flex items-center gap-1.5 text-neon-cyan font-mono text-[10px] tracking-wider uppercase font-semibold">
-                                      <Globe className="w-3 h-3 text-neon-cyan" />
-                                      <span>LIVE WEB SEARCH &amp; RETRIEVAL</span>
-                                    </div>
-                                    <span className="text-[9px] font-mono text-muted-foreground/60">TAVILY GROUNDING</span>
-                                  </div>
-
-                                  {msg.toolEvent?.query && (
-                                    <div className="mb-2 p-1.5 rounded bg-muted/20 border border-muted/25 font-mono text-[10.5px]">
-                                      <span className="text-neon-cyan/80 mr-1.5">QUERY:</span>
-                                      <span className="text-foreground/90 font-medium">"{msg.toolEvent.query}"</span>
-                                    </div>
-                                  )}
-
-                                  {sources.length > 0 ? (
-                                    <div className="space-y-1.5">
-                                      <div className="text-[9.5px] font-mono text-muted-foreground/70 uppercase tracking-wider mb-1">
-                                        CITED SOURCES ({sources.length}):
-                                      </div>
-                                      <div className="grid gap-1.5">
-                                        {sources.map((source, sIdx) => (
-                                          <a
-                                            key={sIdx}
-                                            href={source.url}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-muted/15 hover:bg-neon-cyan/10 border border-muted/20 hover:border-neon-cyan/30 text-foreground/85 hover:text-neon-cyan transition-all group/link"
-                                          >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                              <div className="w-4 h-4 rounded bg-neon-cyan/10 flex items-center justify-center flex-shrink-0 text-neon-cyan">
-                                                <ExternalLink className="w-2.5 h-2.5" />
-                                              </div>
-                                              <span className="font-medium text-[11px] truncate">{source.title || source.hostname}</span>
-                                              <span className="text-[9.5px] font-mono text-muted-foreground/50 truncate hidden sm:inline">
-                                                {source.hostname}
-                                              </span>
-                                            </div>
-                                            <span className="text-[9px] font-mono text-neon-cyan/70 opacity-0 group-hover/link:opacity-100 transition-opacity flex-shrink-0 flex items-center gap-0.5">
-                                              OPEN <ExternalLink className="w-2.5 h-2.5" />
-                                            </span>
-                                          </a>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <div className="text-[10px] font-mono text-muted-foreground/70 py-1">
-                                      Searched live web sources via Tavily engine.
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                          </div>
-                        )}
-                      </div>
-                    </motion.div>
-                  ))}
-
-                  {/* More suggested prompts after first exchange */}
-                  {backendStatus?.online && messages.length > 0 && messages.length < 4 && !isLoading && (
-                    <div className="space-y-1.5 pt-1">
-                      <p className="text-[10px] text-muted-foreground/50 tech-readout px-1">QUICK PROMPTS</p>
-                      {SUGGESTED_PROMPTS.slice(4, 6).map((prompt, i) => (
-                        <button
-                          key={i}
-                          onClick={() => handleSend(prompt)}
-                          className="w-full text-left px-3 py-2 rounded-lg bg-muted/10 hover:bg-neon-cyan/8 border border-muted/20 hover:border-neon-cyan/20 text-xs text-muted-foreground hover:text-foreground transition-all duration-200"
-                        >
-                          <span className="text-neon-cyan/40 mr-1.5">›</span>
-                          {prompt}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div ref={messagesEndRef} />
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Input Area */}
-                {backendStatus?.online && (
-                  <div className="border-t border-neon-cyan/10 p-3 flex-shrink-0">
-                    <div className="flex gap-2 items-end">
-                      <div className="flex-1 relative">
-                        <textarea
-                          ref={inputRef}
-                          id="jarvis-ai-input"
-                          value={input}
-                          onChange={e => {
-                            setInput(e.target.value);
-                            e.target.style.height = 'auto';
-                            e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+                {/* Hologram Protocol Tiles */}
+                <div className="p-3 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {CANONICAL_TEMPLATES.map(tmpl => {
+                      const isChecked = explicitTemplates.includes(tmpl.id);
+                      const isCore = tmpl.id === 'core';
+                      return (
+                        <button
+                          key={tmpl.id}
+                          type="button"
+                          disabled={isCore}
+                          onClick={() => {
+                            if (isCore) return;
+                            setExplicitTemplates(prev =>
+                              prev.includes(tmpl.id)
+                                ? prev.filter(id => id !== tmpl.id)
+                                : [...prev, tmpl.id]
+                            );
                           }}
-                          onKeyDown={handleKeyDown}
-                          placeholder={
-                            isLoading
-                              ? 'JARVIS is thinking & streaming...'
-                              : `Message JARVIS (${backendStatus.model || 'default'})...`
-                          }
-                          disabled={isLoading}
-                          rows={1}
-                          className="w-full bg-muted/10 border border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)] rounded-xl px-3.5 py-2.5 text-[13.5px] text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50"
-                          style={{ minHeight: '40px', maxHeight: '120px' }}
-                        />
-                      </div>
-
-                      {isLoading ? (
-                        <button
-                          onClick={handleCancel}
-                          className="w-10 h-10 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 flex items-center justify-center transition-all flex-shrink-0 hover:shadow-[0_0_15px_hsl(0,80%,50%,0.2)] cursor-pointer"
-                          title="Cancel generation"
+                          className={`px-2.5 py-1.5 rounded-lg text-left transition-all border flex items-center justify-between group ${isChecked
+                            ? 'bg-neon-cyan/15 border-neon-cyan/60 text-foreground shadow-[0_0_12px_rgba(0,243,255,0.2)]'
+                            : 'bg-muted/10 border-glass-border/40 hover:border-neon-cyan/30 text-muted-foreground hover:text-foreground'
+                            } ${isCore ? 'opacity-90 cursor-not-allowed' : 'cursor-pointer'}`}
                         >
-                          <Square className="w-4 h-4 fill-current" />
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={`text-[10px] ${isChecked ? 'text-neon-cyan' : 'text-muted-foreground/40 group-hover:text-muted-foreground'}`}>
+                              {isChecked ? '◈' : '◇'}
+                            </span>
+                            <span className="font-mono text-[9px] font-semibold tracking-wide truncate">
+                              {tmpl.name}
+                            </span>
+                          </div>
+                          {isCore && (
+                            <span className="text-[7.5px] font-mono text-neon-cyan bg-neon-cyan/20 border border-neon-cyan/40 px-1 rounded flex-shrink-0">
+                              LOCK
+                            </span>
+                          )}
                         </button>
-                      ) : (
-                        <button
-                          onClick={() => handleSend()}
-                          disabled={!input.trim()}
-                          className="w-10 h-10 rounded-xl bg-neon-cyan/15 hover:bg-neon-cyan/25 border-neon-cyan/30 text-neon-cyan hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)] border flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer"
-                          title="Send Message (Shift+Enter)"
-                        >
-                          <Send className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
+                      );
+                    })}
+                  </div>
 
-                    <div className="flex items-center justify-between mt-1.5 px-1 flex-wrap gap-1">
-                      <span className="text-[9px] text-muted-foreground/40 tech-readout truncate max-w-[200px]">
-                        SHIFT+ENTER TO SEND • ENTER FOR NEW LINE
-                      </span>
+                  {/* Hologram Arc Sequence Line */}
+                  <div className="flex items-center justify-between px-2 py-1 rounded bg-neon-cyan/[0.04] border border-neon-cyan/20 text-[9px] font-mono text-muted-foreground">
+                    <span className="text-neon-cyan/80">ACTIVE: [{explicitTemplates.length}]</span>
+                    <div className="flex items-center gap-2">
                       <button
-                        onClick={() => setShowSidebar(s => !s)}
-                        className="text-[9px] text-neon-cyan/60 hover:text-neon-cyan tech-readout flex items-center gap-1 transition-colors truncate max-w-[150px] cursor-pointer"
-                        title={showSidebar ? 'Hide Sessions Sidebar' : 'Show Sessions & Folders Sidebar'}
+                        type="button"
+                        onClick={() => setExplicitTemplates(CANONICAL_TEMPLATES.map(t => t.id))}
+                        className="hover:text-neon-cyan underline cursor-pointer"
                       >
-                        <MessageSquare className="w-2.5 h-2.5 flex-shrink-0" />
-                        <span className="truncate">{activeSession?.title || 'Current Mission'}</span>
+                        All
+                      </button>
+                      <span>/</span>
+                      <button
+                        type="button"
+                        onClick={() => setExplicitTemplates(['core'])}
+                        className="hover:text-neon-cyan underline cursor-pointer"
+                      >
+                        Reset
                       </button>
                     </div>
                   </div>
-                )}
+
+                  {/* Action Row */}
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoutingMode('explicit_templates');
+                        setShowStackDrawer(false);
+                      }}
+                      className="flex-1 py-1.5 rounded-lg bg-gradient-to-r from-neon-cyan via-cyan-400 to-neon-purple text-black font-bold text-[11px] hover:opacity-95 transition-all cursor-pointer shadow-[0_0_15px_rgba(0,243,255,0.4)] flex items-center justify-center gap-1.5 tracking-wider"
+                    >
+                      <Zap className="w-3 h-3 fill-black" /> ENGAGE PROTOCOLS
+                    </button>
+                    {routingMode === 'explicit_templates' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoutingMode('auto');
+                          setShowStackDrawer(false);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-glass-border hover:bg-muted/30 text-muted-foreground hover:text-foreground text-[10px] font-mono transition-colors cursor-pointer"
+                        title="Switch back to Autonomous JEV Routing"
+                      >
+                        STANDBY
+                      </button>
+                    )}
                   </div>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
+
+        {/* Main Body: 2-Pane Split (Wide >= 680px) or Single Pane with Slide-Over (Compact < 680px) */}
+        <div className="flex-1 flex overflow-hidden min-h-0 relative">
+          {/* Side-by-side Left Sidebar (Docked when wide & showSidebar) */}
+          {showSidebar && activeWidth >= 680 && (
+            <div className="w-64 border-r border-neon-cyan/15 flex-shrink-0 flex flex-col h-full bg-background/95 z-10 animate-in fade-in slide-in-from-left-2 duration-150">
+              <JarvisChatSidebar
+                folders={folders}
+                sessions={sessions}
+                activeSessionId={activeSessionId}
+                onSelectSession={setActiveSessionId}
+                onNewChat={handleNewChat}
+                onCreateFolder={handleCreateFolder}
+                onRenameFolder={handleRenameFolder}
+                onDeleteFolder={handleDeleteFolder}
+                onDeleteSession={handleDeleteSession}
+                onRenameSession={handleRenameSession}
+                onMoveSession={handleMoveSession}
+                onTogglePinSession={handleTogglePinSession}
+                isCompactMode={false}
+              />
+            </div>
+          )}
+
+          {/* Compact Slide-over Overlay Sidebar (When activeWidth < 680 & showSidebar) */}
+          <AnimatePresence>
+            {showSidebar && activeWidth < 680 && (
+              <>
+                <motion.div
+                  key="sidebar-backdrop"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.15 }}
+                  onClick={() => setShowSidebar(false)}
+                  className="absolute inset-0 bg-black/60 backdrop-blur-xs z-30 cursor-pointer"
+                />
+                <motion.div
+                  key="sidebar-drawer"
+                  initial={{ x: '-100%' }}
+                  animate={{ x: 0 }}
+                  exit={{ x: '-100%' }}
+                  transition={{ type: 'spring', damping: 26, stiffness: 320 }}
+                  className="absolute top-0 bottom-0 left-0 w-72 max-w-[85%] z-40 shadow-2xl flex flex-col h-full border-r border-neon-cyan/30"
+                >
+                  <JarvisChatSidebar
+                    folders={folders}
+                    sessions={sessions}
+                    activeSessionId={activeSessionId}
+                    onSelectSession={setActiveSessionId}
+                    onNewChat={handleNewChat}
+                    onCreateFolder={handleCreateFolder}
+                    onRenameFolder={handleRenameFolder}
+                    onDeleteFolder={handleDeleteFolder}
+                    onDeleteSession={handleDeleteSession}
+                    onRenameSession={handleRenameSession}
+                    onMoveSession={handleMoveSession}
+                    onTogglePinSession={handleTogglePinSession}
+                    onClose={() => setShowSidebar(false)}
+                    isCompactMode={true}
+                  />
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+
+          {/* Right Pane: Chat Subheader Breadcrumb + Message Stream + Input */}
+          <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-background/50">
+            {/* Chat Session Sub-Header Breadcrumb */}
+            <div className="px-3 py-1.5 border-b border-neon-cyan/10 bg-muted/10 flex items-center justify-between text-xs flex-shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  onClick={() => setShowSidebar(s => !s)}
+                  className={`p-1 rounded-md transition-all cursor-pointer ${showSidebar ? 'text-neon-cyan bg-neon-cyan/15 border border-neon-cyan/30' : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                    }`}
+                  title={showSidebar ? 'Hide Sessions Sidebar' : 'Show Sessions & Folders'}
+                >
+                  <PanelLeft className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="flex items-center gap-1.5 text-[11px] truncate">
+                  {activeFolder ? (
+                    <>
+                      <span className="text-neon-cyan/80 font-medium flex items-center gap-1 truncate">
+                        <Folder className="w-3 h-3 text-neon-cyan" />
+                        {activeFolder.name}
+                      </span>
+                      <span className="text-muted-foreground/40 font-mono">/</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-muted-foreground/70 font-mono">CHATS</span>
+                      <span className="text-muted-foreground/40 font-mono">/</span>
+                    </>
+                  )}
+                  {isEditingHeaderTitle ? (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={headerTitleInput}
+                        autoFocus
+                        onChange={e => setHeaderTitleInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') handleCommitHeaderRename();
+                          if (e.key === 'Escape') setIsEditingHeaderTitle(false);
+                        }}
+                        onBlur={handleCommitHeaderRename}
+                        className="bg-muted/40 text-foreground px-1.5 py-0.5 rounded border border-neon-cyan/50 text-[11px] focus:outline-none min-w-[140px]"
+                      />
+                      <button
+                        onClick={handleCommitHeaderRename}
+                        className="text-neon-cyan hover:text-neon-cyan/80 p-0.5 cursor-pointer"
+                        title="Save Title"
+                      >
+                        <Check className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      onClick={handleStartHeaderRename}
+                      className="group/title flex items-center gap-1 cursor-pointer hover:text-neon-cyan transition-colors"
+                      title="Click to rename chat title"
+                    >
+                      <span className="text-foreground group-hover/title:text-neon-cyan font-medium truncate max-w-[200px]">
+                        {activeSession?.title || 'Current Mission'}
+                      </span>
+                      <Edit2 className="w-2.5 h-2.5 opacity-0 group-hover/title:opacity-80 text-neon-cyan transition-opacity flex-shrink-0" />
+                    </div>
+                  )}
                 </div>
               </div>
+
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <span className="text-[10px] font-mono text-muted-foreground/50">
+                  {messages.length} msgs
+                </span>
+                <button
+                  onClick={() => handleNewChat(activeFolder?.id || null)}
+                  className="text-neon-cyan hover:underline text-[10px] font-medium flex items-center gap-1 cursor-pointer pl-1"
+                  title="New Chat in this section"
+                >
+                  <Plus className="w-3 h-3" /> New
+                </button>
+              </div>
+            </div>
+
+            {/* Messages Area */}
+            <div
+              ref={messagesContainerRef}
+              className="flex-1 overflow-y-auto pl-4 pr-3 py-3 space-y-4 min-h-0 mr-1"
+              onClick={handleChatAreaClick}
+            >
+              {/* Backend offline state */}
+              {!backendStatus?.online && (
+                <div className="flex flex-col items-center justify-center h-full gap-3 text-center py-8">
+                  <div className="w-12 h-12 rounded-2xl bg-neon-cyan/10 border border-neon-cyan/20 flex items-center justify-center">
+                    <Bot className="w-6 h-6 text-neon-cyan" />
+                  </div>
+                  <p className="text-sm text-muted-foreground">Start the Python backend to connect JARVIS</p>
+                  <div className="glass-panel p-3 rounded-lg text-left space-y-1.5 max-w-xs">
+                    <p className="text-[10px] text-neon-cyan tech-readout">SETUP INSTRUCTIONS</p>
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      1. Add your API key in <span className="text-neon-amber">jarvis-backend/.env</span>
+                    </p>
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      2. Run <span className="text-neon-green">python run.py</span> in jarvis-backend/
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => pollBackend()}
+                    className="text-xs text-neon-cyan hover:underline flex items-center gap-1 mt-1"
+                  >
+                    <Zap className="w-3 h-3" /> Retry Connection
+                  </button>
+                </div>
+              )}
+
+              {/* Welcome / Suggested prompts */}
+              {backendStatus?.online && messages.length === 0 && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="space-y-4"
+                >
+                  <div className="text-center space-y-1 pb-2">
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-neon-cyan/10 border border-neon-cyan/20">
+                      <Sparkles className="w-3 h-3 text-neon-cyan" />
+                      <span className="text-xs text-neon-cyan font-medium">
+                        JARVIS Core Online ({backendStatus.model || 'default'})
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Your lab data is loaded into the agent graph with live streaming enabled.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {SUGGESTED_PROMPTS.slice(0, 4).map((prompt, i) => (
+                      <motion.button
+                        key={i}
+                        initial={{ opacity: 0, x: -10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: i * 0.05 }}
+                        onClick={() => handleSend(prompt)}
+                        className="text-left px-3 py-2.5 rounded-xl bg-muted/10 hover:bg-neon-cyan/8 border border-muted/20 hover:border-neon-cyan/25 text-xs text-muted-foreground hover:text-foreground transition-all duration-200 group"
+                      >
+                        <span className="text-neon-cyan/40 group-hover:text-neon-cyan mr-1.5">›</span>
+                        {prompt}
+                      </motion.button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+
+              {/* Chat Messages */}
+              {messages.map(msg => (
+                <motion.div
+                  key={msg.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className={`flex gap-3 group ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                >
+                  {msg.role === 'assistant' && (
+                    <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-neon-cyan/25 to-neon-purple/20 border border-neon-cyan/40 flex items-center justify-center flex-shrink-0 mt-0.5 shadow-[0_0_10px_rgba(0,243,255,0.2)]">
+                      <FuturisticBotIcon className="w-3.5 h-3.5 text-neon-cyan" />
+                    </div>
+                  )}
+
+                  <div className={`max-w-[85%] ${msg.role === 'user' ? 'order-first' : ''}`}>
+                    <div
+                      className={`rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed ${msg.role === 'user'
+                        ? `bg-muted/15 border ${getThemeBorderClass()} text-foreground rounded-br-sm`
+                        : msg.isError
+                          ? 'bg-red-500/10 border border-red-500/30 text-red-300 rounded-bl-sm'
+                          : 'bg-muted/15 border border-muted/20 text-foreground/90 rounded-bl-sm'
+                        }`}
+                    >
+                      {/* Attached Multimodal Images in Chat History */}
+                      {msg.images && msg.images.length > 0 && (
+                        <div className="flex flex-wrap gap-2 mb-2.5">
+                          {msg.images.map((imgUrl, imgIdx) => (
+                            <div
+                              key={imgIdx}
+                              onClick={() => setSelectedEnlargeImage(imgUrl)}
+                              className="relative group rounded-xl overflow-hidden border border-neon-cyan/35 bg-black/60 shadow-[0_0_12px_rgba(0,243,255,0.15)] cursor-pointer"
+                              title="Click to view full size"
+                            >
+                              <img
+                                src={imgUrl}
+                                alt="Visual context"
+                                className="max-h-56 max-w-full rounded-lg object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                              />
+                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-[10px] font-mono text-neon-cyan tracking-wider">
+                                CLICK TO ENLARGE
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {/* High-Tech Searching SVG (Only visible during active searching) */}
+                      {msg.toolEvent?.status === 'searching' && (
+                        <div className="flex items-center gap-2.5 py-1.5 px-3 rounded-lg bg-neon-cyan/5 border border-neon-cyan/25 mb-2.5">
+                          {/* Animated Cyber Radar SVG */}
+                          <svg className="w-4 h-4 text-neon-cyan animate-spin flex-shrink-0" viewBox="0 0 24 24" fill="none" style={{ animationDuration: '3s' }}>
+                            <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 4" className="opacity-40" />
+                            <circle cx="12" cy="12" r="6" stroke="currentColor" strokeWidth="1.5" className="opacity-70" />
+                            <circle cx="12" cy="12" r="2" fill="currentColor" />
+                            <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                          </svg>
+                          <div className="flex items-center gap-1.5 text-[11px] font-mono text-neon-cyan tracking-wide">
+                            <span>SEARCHING THE WEB</span>
+                            <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-ping" />
+                          </div>
+                          {msg.toolEvent.query && (
+                            <span className="text-[10px] font-mono text-muted-foreground/75 truncate max-w-[200px] sm:max-w-[320px]">
+                              • "{msg.toolEvent.query}"
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Animated Synthesis Status (After search completes while LLM prepares response) */}
+                      {!msg.content && msg.toolEvent?.status === 'completed' && msg.isStreaming && (
+                        <div className="flex items-center gap-2.5 py-1 px-1">
+                          <div className="relative flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-neon-cyan opacity-75" />
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-neon-cyan shadow-[0_0_8px_#00f3ff]" />
+                          </div>
+                          <div className="flex items-center gap-2 text-xs font-mono text-neon-cyan tracking-wide">
+                            <span className="font-semibold animate-pulse">SYNTHESIZING SEARCH DATA...</span>
+                            <span className="text-[10px] text-muted-foreground/60 hidden sm:inline">
+                              GROUNDING RESPONSE
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Initial Token Streaming Status (Before any tools or tokens) */}
+                      {!msg.content && !msg.toolEvent && msg.isStreaming && (
+                        <div className="flex items-center gap-2 py-1">
+                          <span className="w-2 h-2 rounded-full bg-neon-cyan animate-ping" />
+                          <span className="text-xs text-muted-foreground tech-readout">STREAMING TOKENS...</span>
+                        </div>
+                      )}
+
+                      {/* Markdown Content */}
+                      {msg.content ? (
+                        <div
+                          className="jarvis-markdown"
+                          dangerouslySetInnerHTML={{
+                            __html: renderMarkdown(msg.content),
+                          }}
+                        />
+                      ) : null}
+                    </div>
+
+                    {/* Footer: Minimalistic JEV Route badge, Eye Search Sources button & Copy button */}
+                    {msg.role === 'assistant' && (
+                      <div className="flex flex-col gap-1.5 mt-1 ml-1">
+                        <div className="flex items-center gap-2">
+                          {/* Minimalistic Route Indicator without prefix icons */}
+                          {msg.routing?.templates && msg.routing.templates.length > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider bg-neon-cyan/8 border border-neon-cyan/25 text-neon-cyan/80 shadow-[0_0_8px_rgba(0,243,255,0.08)]"
+                              title={`Routing Source: ${msg.routing.source || 'jev'} | Active Templates: ${msg.routing.templates.join(', ')}`}
+                            >
+                              <span className="opacity-70 text-[8px] font-sans">
+                                {msg.routing.jev_invoked ? 'JEV ROUTE:' : 'PROTOCOL:'}
+                              </span>
+                              <span className="font-semibold text-foreground/90">
+                                {msg.routing.templates.filter(t => t !== 'core').join(' + ').toUpperCase() || 'CORE'}
+                              </span>
+                            </span>
+                          )}
+
+                          {/* Designed Eye Icon: Inspect what the LLM searched & cited sources */}
+                          {(() => {
+                            const sources = extractSourcesFromMessage(msg.content);
+                            const hasSearchInfo = Boolean(msg.toolEvent?.query || sources.length > 0);
+                            if (!hasSearchInfo) return null;
+                            const isExpanded = expandedSearchesMsgId === msg.id;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedSearchesMsgId(prev => prev === msg.id ? null : msg.id)}
+                                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono tracking-wider transition-all cursor-pointer ${isExpanded
+                                  ? 'bg-neon-cyan/20 text-neon-cyan border border-neon-cyan/40 shadow-[0_0_8px_rgba(0,243,255,0.2)]'
+                                  : 'bg-muted/15 hover:bg-neon-cyan/10 text-muted-foreground/70 hover:text-neon-cyan border border-muted/25 hover:border-neon-cyan/30'
+                                  }`}
+                                title={isExpanded ? 'Hide Web Searches & Sources' : 'Inspect Web Searches & Sources'}
+                              >
+                                {isExpanded ? (
+                                  <EyeOff className="w-3 h-3 text-neon-cyan" />
+                                ) : (
+                                  <Eye className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {sources.length > 0 ? `${sources.length} SOURCES` : 'SEARCHES'}
+                                </span>
+                              </button>
+                            );
+                          })()}
+
+                          {/* Copy button */}
+                          {!msg.isStreaming && msg.content && (
+                            <button
+                              onClick={() => handleCopy(msg.id, msg.content)}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground/50 hover:text-muted-foreground flex items-center gap-1 text-[10px] cursor-pointer"
+                              title="Copy response"
+                            >
+                              {copiedId === msg.id ? <Check className="w-3 h-3 text-neon-green" /> : <Copy className="w-3 h-3" />}
+                              {copiedId === msg.id ? 'Copied' : 'Copy'}
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Expanded Searches Drawer */}
+                        {expandedSearchesMsgId === msg.id && (() => {
+                          const sources = extractSourcesFromMessage(msg.content);
+                          return (
+                            <div className="p-2.5 rounded-xl border border-neon-cyan/25 bg-background/95 backdrop-blur-md shadow-[0_0_15px_rgba(0,243,255,0.08)] text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                              <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-neon-cyan/15">
+                                <div className="flex items-center gap-1.5 text-neon-cyan font-mono text-[10px] tracking-wider uppercase font-semibold">
+                                  <Globe className="w-3 h-3 text-neon-cyan" />
+                                  <span>LIVE WEB SEARCH &amp; RETRIEVAL</span>
+                                </div>
+                                <span className="text-[9px] font-mono text-muted-foreground/60">TAVILY GROUNDING</span>
+                              </div>
+
+                              {msg.toolEvent?.query && (
+                                <div className="mb-2 p-1.5 rounded bg-muted/20 border border-muted/25 font-mono text-[10.5px]">
+                                  <span className="text-neon-cyan/80 mr-1.5">QUERY:</span>
+                                  <span className="text-foreground/90 font-medium">"{msg.toolEvent.query}"</span>
+                                </div>
+                              )}
+
+                              {sources.length > 0 ? (
+                                <div className="space-y-1.5">
+                                  <div className="text-[9.5px] font-mono text-muted-foreground/70 uppercase tracking-wider mb-1">
+                                    CITED SOURCES ({sources.length}):
+                                  </div>
+                                  <div className="grid gap-1.5">
+                                    {sources.map((source, sIdx) => (
+                                      <a
+                                        key={sIdx}
+                                        href={source.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-muted/15 hover:bg-neon-cyan/10 border border-muted/20 hover:border-neon-cyan/30 text-foreground/85 hover:text-neon-cyan transition-all group/link"
+                                      >
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <div className="w-4 h-4 rounded bg-neon-cyan/10 flex items-center justify-center flex-shrink-0 text-neon-cyan">
+                                            <ExternalLink className="w-2.5 h-2.5" />
+                                          </div>
+                                          <span className="font-medium text-[11px] truncate">{source.title || source.hostname}</span>
+                                          <span className="text-[9.5px] font-mono text-muted-foreground/50 truncate hidden sm:inline">
+                                            {source.hostname}
+                                          </span>
+                                        </div>
+                                        <span className="text-[9px] font-mono text-neon-cyan/70 opacity-0 group-hover/link:opacity-100 transition-opacity flex-shrink-0 flex items-center gap-0.5">
+                                          OPEN <ExternalLink className="w-2.5 h-2.5" />
+                                        </span>
+                                      </a>
+                                    ))}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="text-[10px] font-mono text-muted-foreground/70 py-1">
+                                  Searched live web sources via Tavily engine.
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              ))}
+
+              {/* More suggested prompts after first exchange */}
+              {backendStatus?.online && messages.length > 0 && messages.length < 4 && !isLoading && (
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[10px] text-muted-foreground/50 tech-readout px-1">QUICK PROMPTS</p>
+                  {SUGGESTED_PROMPTS.slice(4, 6).map((prompt, i) => (
+                    <button
+                      key={i}
+                      onClick={() => handleSend(prompt)}
+                      className="w-full text-left px-3 py-2 rounded-lg bg-muted/10 hover:bg-neon-cyan/8 border border-muted/20 hover:border-neon-cyan/20 text-xs text-muted-foreground hover:text-foreground transition-all duration-200"
+                    >
+                      <span className="text-neon-cyan/40 mr-1.5">›</span>
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Input Area */}
+            {backendStatus?.online && (
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`border-t border-neon-cyan/10 p-3 flex-shrink-0 transition-colors ${isDraggingOver ? 'bg-neon-cyan/8 border-neon-cyan/40' : ''
+                  }`}
+              >
+                {/* Hidden File Picker Input */}
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileInputChange}
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                />
+
+                {/* Attached Images HUD Tray */}
+                {attachedImages.length > 0 && (
+                  <div className="flex items-center gap-2 p-1.5 pb-2.5 flex-wrap">
+                    {attachedImages.map(img => (
+                      <div
+                        key={img.id}
+                        className="relative group flex items-center gap-2 px-2 py-1.5 rounded-lg bg-black/60 border border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.15)]"
+                      >
+                        <img
+                          src={img.dataUrl}
+                          alt={img.name}
+                          className="w-8 h-8 rounded object-cover border border-neon-cyan/30 cursor-pointer hover:opacity-90 transition-opacity"
+                          onClick={() => setSelectedEnlargeImage(img.dataUrl)}
+                          title="Click to preview full size"
+                        />
+                        <div className="flex flex-col max-w-[120px]">
+                          <span className="text-[10px] font-mono text-foreground font-medium truncate">{img.name}</span>
+                          <span className="text-[8px] font-mono text-neon-cyan/70">{img.size}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAttachedImage(img.id)}
+                          className="w-4 h-4 rounded-full bg-red-500/20 hover:bg-red-500/40 border border-red-500/40 text-red-300 flex items-center justify-center transition-all cursor-pointer ml-1"
+                          title="Remove image"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    ))}
+                    {isCompressingImage && (
+                      <div className="flex items-center gap-1.5 text-[9px] font-mono text-neon-cyan animate-pulse px-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-ping" />
+                        <span>PROCESSING IMAGE...</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex gap-2 items-end">
+                  {/* Attachment Button */}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isLoading || isCompressingImage}
+                    className="w-10 h-10 rounded-xl bg-muted/15 hover:bg-neon-cyan/15 border border-muted/30 hover:border-neon-cyan/40 text-muted-foreground hover:text-neon-cyan flex items-center justify-center transition-all flex-shrink-0 cursor-pointer disabled:opacity-40"
+                    title="Attach technical image, architecture sketch, or chart (or paste with Ctrl+V)"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                  </button>
+
+                  <div className="flex-1 relative">
+                    <textarea
+                      ref={inputRef}
+                      id="jarvis-ai-input"
+                      value={input}
+                      onChange={e => {
+                        setInput(e.target.value);
+                        e.target.style.height = 'auto';
+                        e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+                      }}
+                      onPaste={handlePaste}
+                      onKeyDown={handleKeyDown}
+                      placeholder={
+                        isLoading
+                          ? 'JARVIS is thinking & streaming...'
+                            : `Message JARVIS (${backendStatus?.model || 'default'})...`
+                        }
+                    disabled={isLoading}
+                    rows={1}
+                    className="w-full bg-muted/10 border border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)] rounded-xl px-3.5 py-2.5 text-[13.5px] text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50"
+                    style={{ minHeight: '40px', maxHeight: '120px' }}
+                    />
+                  </div>
+
+                  {isLoading ? (
+                    <button
+                      onClick={handleCancel}
+                      className="w-10 h-10 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 flex items-center justify-center transition-all flex-shrink-0 hover:shadow-[0_0_15px_hsl(0,80%,50%,0.2)] cursor-pointer"
+                      title="Cancel generation"
+                    >
+                      <Square className="w-4 h-4 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => handleSend()}
+                      disabled={!input.trim() && attachedImages.length === 0}
+                      className="w-10 h-10 rounded-xl bg-neon-cyan/15 hover:bg-neon-cyan/25 border-neon-cyan/30 text-neon-cyan hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)] border flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer"
+                      title="Send Message (Enter)"
+                    >
+                      <Send className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between mt-1.5 px-1 flex-wrap gap-1">
+                  <span className="text-[9px] text-muted-foreground/40 tech-readout truncate max-w-[260px]">
+                    PASTE (CTRL+V) IMAGE • ENTER TO SEND
+                  </span>
+                  <button
+                    onClick={() => setShowSidebar(s => !s)}
+                    className="text-[9px] text-neon-cyan/60 hover:text-neon-cyan tech-readout flex items-center gap-1 transition-colors truncate max-w-[150px] cursor-pointer"
+                    title={showSidebar ? 'Hide Sessions Sidebar' : 'Show Sessions & Folders Sidebar'}
+                  >
+                    <MessageSquare className="w-2.5 h-2.5 flex-shrink-0" />
+                    <span className="truncate">{activeSession?.title || 'Current Mission'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Image Lightbox Modal */}
+      {selectedEnlargeImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+          onClick={() => setSelectedEnlargeImage(null)}
+        >
+          <div
+            className="relative max-w-4xl max-h-[90vh] rounded-2xl overflow-hidden border border-neon-cyan/40 bg-card/90 shadow-[0_0_30px_rgba(0,243,255,0.2)] p-2"
+            onClick={e => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedEnlargeImage(null)}
+              className="absolute top-4 right-4 z-10 w-8 h-8 rounded-full bg-black/70 hover:bg-black border border-neon-cyan/40 text-foreground flex items-center justify-center transition-all cursor-pointer"
+              title="Close image preview"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img
+              src={selectedEnlargeImage}
+              alt="Enlarged visual context"
+              className="max-h-[82vh] w-auto rounded-xl object-contain mx-auto"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Global CSS for markdown inside Jarvis chat */}
       <style>{`
@@ -3231,7 +3445,7 @@ export const JarvisAI: React.FC = () => {
       const nextList = [...prev, newWindow];
       try {
         localStorage.setItem(STORAGE_WINDOWS_KEY, JSON.stringify(nextList));
-      } catch {}
+      } catch { }
       return nextList;
     });
 
@@ -3263,12 +3477,12 @@ export const JarvisAI: React.FC = () => {
         ];
         try {
           localStorage.setItem(STORAGE_WINDOWS_KEY, JSON.stringify(fallbackList));
-        } catch {}
+        } catch { }
         return fallbackList;
       }
       try {
         localStorage.setItem(STORAGE_WINDOWS_KEY, JSON.stringify(remaining));
-      } catch {}
+      } catch { }
       return remaining;
     });
   };
@@ -3399,7 +3613,7 @@ export const JarvisAI: React.FC = () => {
                   );
                   try {
                     localStorage.setItem(STORAGE_WINDOWS_KEY, JSON.stringify(updated));
-                  } catch {}
+                  } catch { }
                   return updated;
                 });
                 if (windows[0]?.id === modelSelectorTargetWindowId) {

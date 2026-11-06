@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 620" width="100%" height="620">
+  <defs>
+    <linearGradient id="l1Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#082f49" />
+      <stop offset="100%" stop-color="#0c4a6e" />
+    </linearGradient>
+    <linearGradient id="l2Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#451a03" />
+      <stop offset="100%" stop-color="#78350f" />
+    </linearGradient>
+    <linearGradient id="l3Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#064e3b" />
+      <stop offset="100%" stop-color="#065f46" />
+    </linearGradient>
+    <linearGradient id="subBox" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+    <filter id="glow">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000" flood-opacity="0.5"/>
+    </filter>
+    <marker id="arrCyan" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#38bdf8" />
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#fbbf24" />
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#4ade80" />
+    </marker>
+  </defs>
+
+  <rect width="100%" height="100%" fill="#070a13" rx="14" />
+
+  <!-- Title -->
+  <text x="430" y="38" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="18" font-weight="bold" text-anchor="middle" letter-spacing="1">
+    THE THREE-LAYER MEMORY MODEL
+  </text>
+  <text x="430" y="58" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" text-anchor="middle">
+    Autonomous Tiered Storage for Forward Deployed AI Agents
+  </text>
+
+  <!-- LAYER 1: WORKING MEMORY -->
+  <g transform="translate(30, 80)" filter="url(#glow)">
+    <rect width="800" height="135" rx="10" fill="url(#l1Grad)" stroke="#38bdf8" stroke-width="2" />
+    <rect x="15" y="12" width="220" height="26" rx="6" fill="#0369a1" />
+    <text x="25" y="29" fill="#ffffff" font-family="system-ui, sans-serif" font-size="12" font-weight="bold">LAYER 1: WORKING MEMORY (HOT)</text>
+    <text x="785" y="29" fill="#7dd3fc" font-family="system-ui, sans-serif" font-size="11" text-anchor="end">Scope: Single Request (Ephemeral)</text>
+
+    <!-- Sub-cards -->
+    <g transform="translate(15, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#0284c7" stroke-width="1" />
+      <text x="15" y="26" fill="#e0f2fe" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Live Conversation</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Active turns in LangGraph</text>
+      <text x="15" y="59" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10">add_messages reducer</text>
+    </g>
+
+    <g transform="translate(210, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#0284c7" stroke-width="1" />
+      <text x="15" y="26" fill="#e0f2fe" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Lab Context Snapshot</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Dexie DB data: projects,</text>
+      <text x="15" y="59" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10">captures, experiments, OKRs</text>
+    </g>
+
+    <g transform="translate(405, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#0284c7" stroke-width="1" />
+      <text x="15" y="26" fill="#e0f2fe" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">In-Flight Tools State</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Tavily web search queries,</text>
+      <text x="15" y="59" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10">re-grounded evidence</text>
+    </g>
+
+    <g transform="translate(600, 48)">
+      <rect width="185" height="72" rx="6" fill="url(#subBox)" stroke="#0284c7" stroke-width="1" />
+      <text x="15" y="26" fill="#e0f2fe" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Active Routing Decisions</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Prompt templates chosen,</text>
+      <text x="15" y="59" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10">JEV classification flags</text>
+    </g>
+  </g>
+
+  <!-- Connectors between Layer 1 & 2 -->
+  <line x1="280" y1="215" x2="280" y2="255" stroke="#fbbf24" stroke-width="2.5" marker-end="url(#arrAmber)" />
+  <rect x="180" y="226" width="90" height="18" rx="4" fill="#070a13" />
+  <text x="225" y="239" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10" font-weight="bold" text-anchor="middle">Extract &amp; Save</text>
+
+  <line x1="580" y1="260" x2="580" y2="220" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arrCyan)" />
+  <rect x="590" y="230" width="105" height="18" rx="4" fill="#070a13" />
+  <text x="642" y="243" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10" font-weight="bold" text-anchor="middle">Inject Context</text>
+
+  <!-- LAYER 2: EPISODIC MEMORY -->
+  <g transform="translate(30, 260)" filter="url(#glow)">
+    <rect width="800" height="135" rx="10" fill="url(#l2Grad)" stroke="#f59e0b" stroke-width="2" />
+    <rect x="15" y="12" width="225" height="26" rx="6" fill="#b45309" />
+    <text x="25" y="29" fill="#ffffff" font-family="system-ui, sans-serif" font-size="12" font-weight="bold">LAYER 2: EPISODIC MEMORY (WARM)</text>
+    <text x="785" y="29" fill="#fde68a" font-family="system-ui, sans-serif" font-size="11" text-anchor="end">Scope: Per-Session Summaries (SQLite / Postgres)</text>
+
+    <!-- Sub-cards -->
+    <g transform="translate(15, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#b45309" stroke-width="1" />
+      <text x="15" y="26" fill="#fef3c7" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Session Summaries</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Compressed 2-3 sentence</text>
+      <text x="15" y="59" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10">historical synopses</text>
+    </g>
+
+    <g transform="translate(210, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#b45309" stroke-width="1" />
+      <text x="15" y="26" fill="#fef3c7" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Topic Tags &amp; Indexes</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Categorized themes,</text>
+      <text x="15" y="59" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10">keywords for fast lookup</text>
+    </g>
+
+    <g transform="translate(405, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#b45309" stroke-width="1" />
+      <text x="15" y="26" fill="#fef3c7" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Decision Audit Log</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Agent actions + reasoning,</text>
+      <text x="15" y="59" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10">outcomes &amp; feedback</text>
+    </g>
+
+    <g transform="translate(600, 48)">
+      <rect width="185" height="72" rx="6" fill="url(#subBox)" stroke="#b45309" stroke-width="1" />
+      <text x="15" y="26" fill="#fef3c7" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Session Metadata</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Message count, models,</text>
+      <text x="15" y="59" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10">templates utilized</text>
+    </g>
+  </g>
+
+  <!-- Connectors between Layer 2 & 3 -->
+  <line x1="280" y1="395" x2="280" y2="435" stroke="#4ade80" stroke-width="2.5" marker-end="url(#arrGreen)" />
+  <rect x="180" y="406" width="90" height="18" rx="4" fill="#070a13" />
+  <text x="225" y="419" fill="#4ade80" font-family="system-ui, sans-serif" font-size="10" font-weight="bold" text-anchor="middle">Consolidate</text>
+
+  <line x1="580" y1="440" x2="580" y2="400" stroke="#fbbf24" stroke-width="2.5" marker-end="url(#arrAmber)" />
+  <rect x="590" y="410" width="105" height="18" rx="4" fill="#070a13" />
+  <text x="642" y="423" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10" font-weight="bold" text-anchor="middle">Associate Topics</text>
+
+  <!-- LAYER 3: SEMANTIC MEMORY -->
+  <g transform="translate(30, 440)" filter="url(#glow)">
+    <rect width="800" height="135" rx="10" fill="url(#l3Grad)" stroke="#22c55e" stroke-width="2" />
+    <rect x="15" y="12" width="225" height="26" rx="6" fill="#15803d" />
+    <text x="25" y="29" fill="#ffffff" font-family="system-ui, sans-serif" font-size="12" font-weight="bold">LAYER 3: SEMANTIC MEMORY (COLD)</text>
+    <text x="785" y="29" fill="#bbf7d0" font-family="system-ui, sans-serif" font-size="11" text-anchor="end">Scope: Permanent / Durable Facts &amp; Knowledge</text>
+
+    <!-- Sub-cards -->
+    <g transform="translate(15, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#15803d" stroke-width="1" />
+      <text x="15" y="26" fill="#dcfce7" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">User Profile &amp; Goals</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Target roles (FDE),</text>
+      <text x="15" y="59" fill="#4ade80" font-family="system-ui, sans-serif" font-size="10">tech stack preferences</text>
+    </g>
+
+    <g transform="translate(210, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#15803d" stroke-width="1" />
+      <text x="15" y="26" fill="#dcfce7" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Durable Memory Facts</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Verified knowledge,</text>
+      <text x="15" y="59" fill="#4ade80" font-family="system-ui, sans-serif" font-size="10">confidence &amp; decay scores</text>
+    </g>
+
+    <g transform="translate(405, 48)">
+      <rect width="180" height="72" rx="6" fill="url(#subBox)" stroke="#15803d" stroke-width="1" />
+      <text x="15" y="26" fill="#dcfce7" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Project Knowledge Graph</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">Key technical decisions,</text>
+      <text x="15" y="59" fill="#4ade80" font-family="system-ui, sans-serif" font-size="10">open questions, milestones</text>
+    </g>
+
+    <g transform="translate(600, 48)">
+      <rect width="185" height="72" rx="6" fill="url(#subBox)" stroke="#15803d" stroke-width="1" />
+      <text x="15" y="26" fill="#dcfce7" font-family="system-ui, sans-serif" font-size="11" font-weight="bold">Governance &amp; Privacy</text>
+      <text x="15" y="44" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10">User edit/forget controls,</text>
+      <text x="15" y="59" fill="#4ade80" font-family="system-ui, sans-serif" font-size="10">audit provenance</text>
+    </g>
+  </g>
+
+  <!-- Big Recall loop arrow cleanly drawn on the right margin with plenty of room -->
+  <path d="M 830 500 L 865 500 L 865 145 L 838 145" fill="none" stroke="#22c55e" stroke-width="2.5" stroke-dasharray="6 3" marker-end="url(#arrGreen)" />
+  <rect x="850" y="250" width="22" height="150" rx="4" fill="#070a13" />
+  <text x="862" y="325" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11" font-weight="bold" transform="rotate(-90, 862, 325)" text-anchor="middle">
+    RECALL: Injects into L1 System Prompt
+  </text>
+</svg>

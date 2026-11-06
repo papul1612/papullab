@@ -10,6 +10,7 @@ Observability records routing source, selected templates, and whether JEV was in
 Logs never contain user secrets or prompt content.
 """
 import logging
+import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence
 import httpx
@@ -42,6 +43,36 @@ VALID_JEV_ROUTES = {
     "research",
 }
 
+# Pre-compiled word-boundary regex patterns to avoid substring collisions (e.g. 'log' in 'topology', 'rag' in 'storage')
+DEBUGGING_PATTERN = re.compile(
+    r"\b(debug|debugger|debugging|bug|bugs|error|errors|fail|failed|failing|failure|failures|broken|traceback|exception|exceptions|crash|crashes|crashed|stack\s*trace|logs?|issue|issues)\b",
+    re.IGNORECASE,
+)
+ENGINEERING_PATTERN = re.compile(
+    r"\b(code|coding|implement|implementation|function|functions|class|classes|refactor|refactoring|syntax|endpoint|endpoints|lint|linting|component|components|script|scripts|write|types|interface|interfaces|typescript|javascript|python)\b",
+    re.IGNORECASE,
+)
+AGENT_DESIGN_PATTERN = re.compile(
+    r"\b(agent|agents|agentic|rag|langgraph|tool\s*call(ing)?|multi[- ]agent|orchestrat(e|ion|or)?|llm\s*prompt|state\s*graph|prompt\s*chain)\b",
+    re.IGNORECASE,
+)
+PRODUCT_STRATEGY_PATTERN = re.compile(
+    r"\b(product|user\s*need|feature\s*priorit(y|ization)|market|okrs?|roadmap|adoption|user\s*journey|wireframes?|persona|personas|ux|mvp|growth)\b",
+    re.IGNORECASE,
+)
+RESEARCH_PATTERN = re.compile(
+    r"\b(research|compare|comparison|investigate|investigation|papers?|literature|evidence|study|benchmark|benchmarks|latency|latency\s*curve|plots?|metrics?|evals?)\b",
+    re.IGNORECASE,
+)
+ARCHITECTURE_PATTERN = re.compile(
+    r"\b(architect(ure)?|system\s*design|scalab(le|ility)|database\s*schema|infra(structure)?|microservices?|diagrams?|topolog(y|ies)|pipelines?|flowcharts?|mermaid|c4\s*model|sequence\s*diagram)\b",
+    re.IGNORECASE,
+)
+VISUAL_ARCHITECTURE_CUES = re.compile(
+    r"\b(flow|flows|structure|system|service|services|topology|boundary|boundaries|overview|nodes?|graph|routing)\b",
+    re.IGNORECASE,
+)
+
 @dataclass
 class RoutingDecision:
     templates: List[str]
@@ -49,32 +80,35 @@ class RoutingDecision:
     jev_invoked: bool
     selected_mode: Optional[str] = None
 
-async def query_jev_route(query: str) -> str:
+async def query_jev_route(query: str, has_image: bool = False) -> str:
     """
     Invokes TypeSafe JEV on OpenRouter to classify a query into one of the 7 specialized domains.
     Uses resilient heuristic fallback if unconfigured, unreachable, or on error.
     """
     clean_query = query.strip()
-    if not clean_query:
+    if not clean_query and not has_image:
         return "fde_advisor"
+
+    # Contextual query passed to JEV: inform the classifier if visual context is attached
+    jev_text = f"{clean_query} [Attached visual input / image provided]".strip() if has_image else clean_query
 
     if settings.OPENROUTER_API_KEY and settings.OPENROUTER_API_KEY != "your_openrouter_key_here":
         try:
             jev_payload = {
                 "model": settings.JEV_MODEL,
-                "state": {"text": clean_query},
+                "state": {"text": jev_text},
                 "questions": {
                     "route": {
                         "type": "choice",
-                        "instructions": "Select the single best specialized domain for this request to JARVIS.",
+                        "instructions": "Select the single best specialized domain for this request to JARVIS. Consider both the user request and any attached visual input.",
                         "criteria": {
-                            "fde_advisor": "Operational problem-solving, project bottlenecks, field advisory, client delivery, high-leverage execution.",
-                            "engineering": "Software development, code generation, refactoring, implementation, codebase conventions.",
-                            "debugging": "Defects, bugs, error messages, stack traces, unexpected behavior, root cause analysis.",
-                            "architecture": "System design, component boundaries, data flow, scalability, integration, API design.",
-                            "agent_design": "AI agents, LLM tool calling, RAG, prompt orchestration, memory, state graphs.",
-                            "product_strategy": "Product discovery, user value, problem definition, feature prioritization, hypotheses.",
-                            "research": "Evidence-driven investigation, synthesis of complex technical/scientific questions, literature search."
+                            "debugging": "Defects, bugs, error messages, stack traces, terminal screenshots, exception logs, crash reports, root cause analysis.",
+                            "engineering": "Software development, code generation, refactoring, implementation, syntax, UI component code, API endpoints, translating mockups to code.",
+                            "architecture": "System design, microservices topology, architecture diagrams, component boundaries, data flow pipelines, infrastructure flowcharts, scalability, distributed systems.",
+                            "agent_design": "AI agents, LangGraph workflows, multi-agent coordination, LLM tool calling, prompt chains, agent state graphs, memory architectures.",
+                            "product_strategy": "Product discovery, user journeys, wireframes, feature prioritization, roadmap, metrics, market analysis, UX flow.",
+                            "research": "Evidence-driven investigation, benchmark charts, latency curves, scientific/technical papers, comparative analysis, literature.",
+                            "fde_advisor": "Operational problem-solving, field engineering advisory, project bottlenecks, client delivery, general high-leverage execution, or general visual inspection when not fitting other specialized domains."
                         }
                     }
                 }
@@ -94,20 +128,23 @@ async def query_jev_route(query: str) -> str:
         except Exception as exc:
             logger.warning(f"JEV routing API call failed, falling back to heuristic: {exc}")
 
-    # Deterministic heuristic fallback
-    lower = clean_query.lower()
-    if any(k in lower for k in ["debug", "bug", "error", "fail", "broken", "traceback", "exception", "crash"]):
+    # Deterministic heuristic fallback using word-boundary pattern matching
+    if DEBUGGING_PATTERN.search(clean_query):
         return "debugging"
-    if any(k in lower for k in ["code", "implement", "function", "class", "refactor", "syntax", "endpoint", "lint"]):
+    if ENGINEERING_PATTERN.search(clean_query):
         return "engineering"
-    if any(k in lower for k in ["architect", "system design", "scale", "database schema", "infra", "microservice"]):
-        return "architecture"
-    if any(k in lower for k in ["agent", "rag", "langgraph", "tool call", "multi-agent", "orchestrat", "llm prompt"]):
+    if AGENT_DESIGN_PATTERN.search(clean_query):
         return "agent_design"
-    if any(k in lower for k in ["product", "user need", "feature priorit", "market", "okr", "roadmap", "adoption"]):
+    if PRODUCT_STRATEGY_PATTERN.search(clean_query):
         return "product_strategy"
-    if any(k in lower for k in ["research", "compare", "investigate", "paper", "literature", "evidence", "study"]):
+    if RESEARCH_PATTERN.search(clean_query):
         return "research"
+    if ARCHITECTURE_PATTERN.search(clean_query):
+        return "architecture"
+    
+    # Visual cues for fallback if has_image is True and structural cues are present
+    if has_image and VISUAL_ARCHITECTURE_CUES.search(clean_query):
+        return "architecture"
     
     return "fde_advisor"
 
@@ -115,6 +152,7 @@ async def resolve_prompt_route(
     templates: Optional[Sequence[str]] = None,
     mode: Optional[str] = None,
     message: str = "",
+    has_image: bool = False,
 ) -> RoutingDecision:
     """
     Resolves prompt templates and routing provenance using strict deterministic precedence:
@@ -163,7 +201,7 @@ async def resolve_prompt_route(
         )
 
     # Priority 3: Automatic JEV Routing
-    jev_choice = await query_jev_route(message)
+    jev_choice = await query_jev_route(message, has_image=has_image)
     resolved_templates = ["core", jev_choice]
     logger.info(f"Routing Priority 3: JEV selected route '{jev_choice}' -> {resolved_templates}")
     return RoutingDecision(

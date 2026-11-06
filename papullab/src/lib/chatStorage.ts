@@ -19,6 +19,7 @@ export interface UIMessage {
   timestamp: number;
   isStreaming?: boolean;
   isError?: boolean;
+  images?: string[]; // Multimodal Base64 data URLs
   routing?: {
     source?: string;
     templates?: string[];
