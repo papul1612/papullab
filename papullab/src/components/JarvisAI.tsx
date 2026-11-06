@@ -36,9 +36,15 @@ import {
   PanelLeft,
   Folder,
   Edit2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '@/lib/db';
+import {
+  compressImage,
+  extractImagesFromClipboard,
+  formatBytes,
+} from '@/lib/imageCompressor';
 import {
   sendChatMessage,
   checkBackendHealth,
@@ -205,7 +211,7 @@ function renderMarkdown(text: string): string {
     if (cleanLang === 'mermaid') {
       const encoded = encodeURIComponent(code.trim());
       codeBlocks.push(
-        `<div class="jarvis-mermaid-container"><div class="jarvis-mermaid-header"><div class="jarvis-mermaid-header-title"><span class="jarvis-mermaid-pulse-dot"></span><span>◈ NEURAL FLOW TOPOLOGY</span></div><button type="button" class="jarvis-mermaid-expand-btn" data-mermaid-code="${encoded}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><span>EXPAND FULL VIEW</span></button></div><div class="jarvis-mermaid-block" data-mermaid="${encoded}"><div class="jarvis-mermaid-loading">Rendering flow diagram...</div></div></div>`
+        `<div class="jarvis-mermaid-container"><div class="jarvis-mermaid-header"><div class="jarvis-mermaid-header-title"><span class="jarvis-mermaid-pulse-dot"></span><span>◈ NEURAL FLOW TOPOLOGY</span></div><button type="button" class="jarvis-mermaid-expand-btn" data-mermaid-code="${encoded}" title="Zoom, pan, and expand diagram"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg><span>EXPAND FULL VIEW</span></button></div><div class="jarvis-mermaid-block" data-mermaid="${encoded}"><div class="jarvis-mermaid-loading">Rendering flow diagram...</div></div></div>`
       );
       return `@@CODE_BLOCK_${idx}@@`;
     }
@@ -1583,8 +1589,91 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // Multimodal Vision State
+  interface AttachedImage {
+    id: string;
+    dataUrl: string;
+    name: string;
+    size: string;
+  }
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
+  const [isCompressingImage, setIsCompressingImage] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [selectedEnlargeImage, setSelectedEnlargeImage] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const processImageFiles = async (files: File[]) => {
+    if (!files || files.length === 0) return;
+    setIsCompressingImage(true);
+    try {
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) {
+          toast.error(`"${file.name}" is not an image file.`);
+          continue;
+        }
+        const compressed = await compressImage(file);
+        const newImg: AttachedImage = {
+          id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          dataUrl: compressed.dataUrl,
+          name: compressed.fileName,
+          size: formatBytes(compressed.compressedSize),
+        };
+        setAttachedImages(prev => [...prev, newImg]);
+      }
+    } catch (err: any) {
+      toast.error(`Failed to process image: ${err.message || 'Unknown error'}`);
+    } finally {
+      setIsCompressingImage(false);
+    }
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const imageFiles = extractImagesFromClipboard(e);
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      await processImageFiles(imageFiles);
+    }
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      const files = Array.from(e.target.files);
+      processImageFiles(files);
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveAttachedImage = (id: string) => {
+    setAttachedImages(prev => prev.filter(img => img.id !== id));
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+      if (files.length > 0) {
+        await processImageFiles(files);
+      }
+    }
+  };
+
   const handleChatAreaClick = useCallback((e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
+
+    // Check for "Expand Full View" button
     const btn = target.closest<HTMLElement>('.jarvis-mermaid-expand-btn, .jarvis-mermaid-overlay-btn');
     if (btn) {
       e.preventDefault();
@@ -1782,8 +1871,12 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
   };
 
   const handleSend = async (text?: string) => {
-    const messageText = (text || input).trim();
-    if (!messageText || isLoading) return;
+    const rawText = (text || input).trim();
+    const hasImages = attachedImages.length > 0;
+    if ((!rawText && !hasImages) || isLoading) return;
+
+    const messageText = rawText || 'Analyze this image and explain the architecture and key components.';
+    const messageImages = attachedImages.map(img => img.dataUrl);
 
     if (!backendStatus?.online) {
       // Re-check backend before giving up
@@ -1799,6 +1892,7 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
       id: `user-${Date.now()}`,
       role: 'user',
       content: messageText,
+      images: messageImages.length > 0 ? messageImages : undefined,
       timestamp: Date.now(),
     };
 
@@ -1813,6 +1907,7 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
 
     updateActiveMessages(prev => [...prev, userMessage, thinkingMessage]);
     setInput('');
+    setAttachedImages([]);
     setIsLoading(true);
     // Smoothly scroll down immediately when the user sends a message
     scrollToBottom('smooth');
@@ -1827,8 +1922,12 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
     try {
       const chatHistory: ChatMessage[] = messages
         .filter(m => !m.isError && !m.isStreaming)
-        .map(m => ({ role: m.role, content: m.content }));
-      chatHistory.push({ role: 'user', content: messageText });
+        .map(m => ({ role: m.role, content: m.content, images: m.images }));
+      chatHistory.push({
+        role: 'user',
+        content: messageText,
+        images: messageImages.length > 0 ? messageImages : undefined,
+      });
 
       let capturedRouting: any = null;
       let capturedToolEvent: any = null;
@@ -1836,6 +1935,7 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
       const sendOptions: any = {
         model: selectedModel.id || backendStatus?.model,
         provider: backendStatus?.provider,
+        images: messageImages.length > 0 ? messageImages : undefined,
         signal: controller.signal,
         onRouting: (routingInfo: any) => {
           capturedRouting = routingInfo;
@@ -2749,6 +2849,28 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
                           : 'bg-muted/15 border border-muted/20 text-foreground/90 rounded-bl-sm'
                         }`}
                     >
+                      {/* Attached Multimodal Images in Chat History */}
+                      {msg.images && msg.images.length > 0 && (
+                        <div className="flex flex-wrap gap-2 mb-2.5">
+                          {msg.images.map((imgUrl, imgIdx) => (
+                            <div
+                              key={imgIdx}
+                              onClick={() => setSelectedEnlargeImage(imgUrl)}
+                              className="relative group rounded-xl overflow-hidden border border-neon-cyan/35 bg-black/60 shadow-[0_0_12px_rgba(0,243,255,0.15)] cursor-pointer"
+                              title="Click to view full size"
+                            >
+                              <img
+                                src={imgUrl}
+                                alt="Visual context"
+                                className="max-h-56 max-w-full rounded-lg object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                              />
+                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-[10px] font-mono text-neon-cyan tracking-wider">
+                                CLICK TO ENLARGE
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {/* High-Tech Searching SVG (Only visible during active searching) */}
                       {msg.toolEvent?.status === 'searching' && (
                         <div className="flex items-center gap-2.5 py-1.5 px-3 rounded-lg bg-neon-cyan/5 border border-neon-cyan/25 mb-2.5">
@@ -2952,8 +3074,73 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
 
             {/* Input Area */}
             {backendStatus?.online && (
-              <div className="border-t border-neon-cyan/10 p-3 flex-shrink-0">
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`border-t border-neon-cyan/10 p-3 flex-shrink-0 transition-colors ${isDraggingOver ? 'bg-neon-cyan/8 border-neon-cyan/40' : ''
+                  }`}
+              >
+                {/* Hidden File Picker Input */}
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileInputChange}
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                />
+
+                {/* Attached Images HUD Tray */}
+                {attachedImages.length > 0 && (
+                  <div className="flex items-center gap-2 p-1.5 pb-2.5 flex-wrap">
+                    {attachedImages.map(img => (
+                      <div
+                        key={img.id}
+                        className="relative group flex items-center gap-2 px-2 py-1.5 rounded-lg bg-black/60 border border-neon-cyan/40 shadow-[0_0_10px_rgba(0,243,255,0.15)]"
+                      >
+                        <img
+                          src={img.dataUrl}
+                          alt={img.name}
+                          className="w-8 h-8 rounded object-cover border border-neon-cyan/30 cursor-pointer hover:opacity-90 transition-opacity"
+                          onClick={() => setSelectedEnlargeImage(img.dataUrl)}
+                          title="Click to preview full size"
+                        />
+                        <div className="flex flex-col max-w-[120px]">
+                          <span className="text-[10px] font-mono text-foreground font-medium truncate">{img.name}</span>
+                          <span className="text-[8px] font-mono text-neon-cyan/70">{img.size}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAttachedImage(img.id)}
+                          className="w-4 h-4 rounded-full bg-red-500/20 hover:bg-red-500/40 border border-red-500/40 text-red-300 flex items-center justify-center transition-all cursor-pointer ml-1"
+                          title="Remove image"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    ))}
+                    {isCompressingImage && (
+                      <div className="flex items-center gap-1.5 text-[9px] font-mono text-neon-cyan animate-pulse px-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-ping" />
+                        <span>PROCESSING IMAGE...</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex gap-2 items-end">
+                  {/* Attachment Button */}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isLoading || isCompressingImage}
+                    className="w-10 h-10 rounded-xl bg-muted/15 hover:bg-neon-cyan/15 border border-muted/30 hover:border-neon-cyan/40 text-muted-foreground hover:text-neon-cyan flex items-center justify-center transition-all flex-shrink-0 cursor-pointer disabled:opacity-40"
+                    title="Attach technical image, architecture sketch, or chart (or paste with Ctrl+V)"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                  </button>
+
                   <div className="flex-1 relative">
                     <textarea
                       ref={inputRef}
@@ -2964,16 +3151,17 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
                         e.target.style.height = 'auto';
                         e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
                       }}
+                      onPaste={handlePaste}
                       onKeyDown={handleKeyDown}
                       placeholder={
                         isLoading
                           ? 'JARVIS is thinking & streaming...'
-                          : `Message JARVIS (${backendStatus.model || 'default'})...`
-                      }
-                      disabled={isLoading}
-                      rows={1}
-                      className="w-full bg-muted/10 border border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)] rounded-xl px-3.5 py-2.5 text-[13.5px] text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50"
-                      style={{ minHeight: '40px', maxHeight: '120px' }}
+                            : `Message JARVIS (${backendStatus?.model || 'default'})...`
+                        }
+                    disabled={isLoading}
+                    rows={1}
+                    className="w-full bg-muted/10 border border-muted/25 focus:border-neon-cyan/50 focus:shadow-[0_0_10px_rgba(0,243,255,0.15)] rounded-xl px-3.5 py-2.5 text-[13.5px] text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none transition-all disabled:opacity-50"
+                    style={{ minHeight: '40px', maxHeight: '120px' }}
                     />
                   </div>
 
@@ -2988,7 +3176,7 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
                   ) : (
                     <button
                       onClick={() => handleSend()}
-                      disabled={!input.trim()}
+                      disabled={!input.trim() && attachedImages.length === 0}
                       className="w-10 h-10 rounded-xl bg-neon-cyan/15 hover:bg-neon-cyan/25 border-neon-cyan/30 text-neon-cyan hover:shadow-[0_0_15px_hsl(185,100%,50%,0.2)] border flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer"
                       title="Send Message (Enter)"
                     >
@@ -2998,8 +3186,8 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between mt-1.5 px-1 flex-wrap gap-1">
-                  <span className="text-[9px] text-muted-foreground/40 tech-readout truncate max-w-[200px]">
-                    ENTER TO SEND • ENTER FOR NEW LINE
+                  <span className="text-[9px] text-muted-foreground/40 tech-readout truncate max-w-[260px]">
+                    PASTE (CTRL+V) IMAGE • ENTER TO SEND
                   </span>
                   <button
                     onClick={() => setShowSidebar(s => !s)}
@@ -3015,6 +3203,33 @@ const JarvisWindowPanel: React.FC<JarvisWindowPanelProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Image Lightbox Modal */}
+      {selectedEnlargeImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+          onClick={() => setSelectedEnlargeImage(null)}
+        >
+          <div
+            className="relative max-w-4xl max-h-[90vh] rounded-2xl overflow-hidden border border-neon-cyan/40 bg-card/90 shadow-[0_0_30px_rgba(0,243,255,0.2)] p-2"
+            onClick={e => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedEnlargeImage(null)}
+              className="absolute top-4 right-4 z-10 w-8 h-8 rounded-full bg-black/70 hover:bg-black border border-neon-cyan/40 text-foreground flex items-center justify-center transition-all cursor-pointer"
+              title="Close image preview"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img
+              src={selectedEnlargeImage}
+              alt="Enlarged visual context"
+              className="max-h-[82vh] w-auto rounded-xl object-contain mx-auto"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Global CSS for markdown inside Jarvis chat */}
       <style>{`

@@ -36,16 +36,43 @@ app.add_middleware(
 class MessageDTO(BaseModel):
     role: str = Field(..., description="Role: 'user' or 'assistant'")
     content: str = Field(..., description="Message text content")
+    images: Optional[List[str]] = Field(default=None, description="Optional base64 image data URLs")
 
 class ChatRequest(BaseModel):
     message: str = Field(..., description="The user's query or prompt")
     history: List[MessageDTO] = Field(default=[], description="Previous conversation turn history")
+    images: Optional[List[str]] = Field(default=None, description="Optional base64 image data URLs for current turn")
     user_name: Optional[str] = Field(default="Priyaranjan", description="User's display name")
     lab_context: Optional[str] = Field(default=None, description="Formatted summary of projects/captures/OKRs")
     mode: Optional[str] = Field(default=None, description="Agent behavior mode (Priority 2) or 'auto' for JEV routing")
     templates: Optional[List[str]] = Field(default=None, description="Explicit list of prompt templates (Priority 1)")
     provider: Optional[str] = Field(default=None, description="Dynamic LLM provider override")
     model: Optional[str] = Field(default=None, description="Dynamic model name override")
+
+def build_human_message(text: str, images: Optional[List[str]] = None) -> HumanMessage:
+    """
+    Constructs a LangChain HumanMessage supporting both text and multimodal image blocks.
+    FDE Multimodal Standard:
+    [
+        {"type": "text", "text": "..."},
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,..."}}
+    ]
+    """
+    if not images:
+        return HumanMessage(content=text)
+
+    content_blocks: List[dict] = [{"type": "text", "text": text}]
+    for img in images:
+        if img and isinstance(img, str) and img.strip():
+            clean_img = img.strip()
+            # Normalize raw base64 strings to standard data URLs if needed
+            if not clean_img.startswith("data:") and not clean_img.startswith("http"):
+                clean_img = f"data:image/jpeg;base64,{clean_img}"
+            content_blocks.append({
+                "type": "image_url",
+                "image_url": {"url": clean_img}
+            })
+    return HumanMessage(content=content_blocks)
 
 class ChatResponse(BaseModel):
     reply: str
@@ -213,18 +240,20 @@ async def chat_endpoint(payload: ChatRequest):
         langchain_messages: List[BaseMessage] = []
         for item in payload.history:
             if item.role == "user":
-                langchain_messages.append(HumanMessage(content=item.content))
+                langchain_messages.append(build_human_message(item.content, item.images))
             elif item.role == "assistant":
                 langchain_messages.append(AIMessage(content=item.content))
         
-        # Append the new user prompt
-        langchain_messages.append(HumanMessage(content=payload.message))
+        # Append the new user prompt (with optional multimodal images)
+        langchain_messages.append(build_human_message(payload.message, payload.images))
 
         # Deterministic 3-tier route resolution
+        has_image = bool(payload.images and len(payload.images) > 0)
         routing = await resolve_prompt_route(
             templates=payload.templates,
             mode=payload.mode,
             message=payload.message,
+            has_image=has_image,
         )
 
         # Initial state for LangGraph
@@ -299,16 +328,18 @@ async def chat_stream_endpoint(payload: ChatRequest):
             langchain_messages: List[BaseMessage] = []
             for item in payload.history:
                 if item.role == "user":
-                    langchain_messages.append(HumanMessage(content=item.content))
+                    langchain_messages.append(build_human_message(item.content, item.images))
                 elif item.role == "assistant":
                     langchain_messages.append(AIMessage(content=item.content))
-            langchain_messages.append(HumanMessage(content=payload.message))
+            langchain_messages.append(build_human_message(payload.message, payload.images))
 
             # Deterministic 3-tier route resolution
+            has_image = bool(payload.images and len(payload.images) > 0)
             routing = await resolve_prompt_route(
                 templates=payload.templates,
                 mode=payload.mode,
                 message=payload.message,
+                has_image=has_image,
             )
 
             state = {

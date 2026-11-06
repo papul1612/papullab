@@ -50,13 +50,29 @@ async def assistant_node(state: JarvisState) -> dict:
         last_user_msg = ""
         for msg in reversed(state.get("messages", [])):
             if hasattr(msg, "content"):
-                last_user_msg = str(msg.content)
+                if isinstance(msg.content, list):
+                    text_parts = [
+                        part.get("text", "") for part in msg.content
+                        if isinstance(part, dict) and part.get("type") == "text"
+                    ]
+                    last_user_msg = " ".join(text_parts).strip()
+                else:
+                    last_user_msg = str(msg.content).strip()
                 break
         
+        has_image = any(
+            isinstance(getattr(msg, "content", None), list) and any(
+                isinstance(part, dict) and part.get("type") == "image_url"
+                for part in msg.content
+            )
+            for msg in state.get("messages", [])
+        )
+
         decision = await resolve_prompt_route(
             templates=state.get("templates"),
             mode=state.get("mode"),
             message=last_user_msg,
+            has_image=has_image,
         )
         active_templates = decision.templates
         routing_source = decision.routing_source

@@ -8,6 +8,7 @@ export type BackendProvider = AIProvider;
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
+  images?: string[];
 }
 
 export interface LabContext {
@@ -40,7 +41,7 @@ export async function checkBackendHealth(): Promise<BackendHealth> {
     const res = await fetch(`${BACKEND_URL}/health`, {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
-      signal: AbortSignal.timeout(2000),
+      signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return { online: false };
     const data = await res.json();
@@ -108,7 +109,8 @@ export async function sendChatMessageToBackend(
   model?: string,
   provider?: string,
   signal?: AbortSignal,
-  templates?: string[]
+  templates?: string[],
+  images?: string[]
 ): Promise<string> {
   const labContextSummary = formatLabContext(labContext);
 
@@ -118,7 +120,8 @@ export async function sendChatMessageToBackend(
     signal,
     body: JSON.stringify({
       message,
-      history: history.map(h => ({ role: h.role, content: h.content })),
+      history: history.map(h => ({ role: h.role, content: h.content, images: h.images })),
+      images: images && images.length > 0 ? images : undefined,
       user_name: 'Priyaranjan',
       lab_context: labContextSummary,
       mode: templates && templates.length > 0 ? undefined : mode,
@@ -150,6 +153,7 @@ export async function sendChatMessageStreamToBackend(
     provider?: string;
     mode?: string;
     templates?: string[];
+    images?: string[];
     signal?: AbortSignal;
     onToken: (token: string) => void;
     onRouting?: (routing: any) => void;
@@ -164,7 +168,8 @@ export async function sendChatMessageStreamToBackend(
     signal: options.signal,
     body: JSON.stringify({
       message,
-      history: history.map(h => ({ role: h.role, content: h.content })),
+      history: history.map(h => ({ role: h.role, content: h.content, images: h.images })),
+      images: options.images && options.images.length > 0 ? options.images : undefined,
       user_name: 'Priyaranjan',
       lab_context: labContextSummary,
       mode: options.templates && options.templates.length > 0 ? undefined : (options.mode || 'fde-advisor'),
@@ -251,6 +256,7 @@ export interface ChatSendOptions {
   mode?: string;
   templates?: string[];
   signal?: AbortSignal;
+  images?: string[];
   onToken?: (token: string) => void;
   onRouting?: (routing: RoutingMetadata) => void;
   onTool?: (tool: ToolEventMetadata) => void;
@@ -270,6 +276,7 @@ export async function sendChatMessage(
 
   const userMessage = messages[messages.length - 1]?.content || '';
   const history = messages.slice(0, -1);
+  const images = options.images || messages[messages.length - 1]?.images;
 
   let capturedRouting: RoutingMetadata | undefined;
 
@@ -279,6 +286,7 @@ export async function sendChatMessage(
       provider: options.provider,
       mode: options.mode,
       templates: options.templates,
+      images,
       signal: options.signal,
       onToken: options.onToken,
       onRouting: (r) => {
@@ -298,7 +306,8 @@ export async function sendChatMessage(
     options.model,
     options.provider,
     options.signal,
-    options.templates
+    options.templates,
+    images
   );
   return { text: res, source: 'backend' };
 }
@@ -306,12 +315,33 @@ export async function sendChatMessage(
 // ─── Suggested Prompts ─────────────────────────────────────────────────────────
 
 export const SUGGESTED_PROMPTS = [
-  "What should I focus on today based on my lab data?",
-  "Which of my projects look stale or stuck?",
-  "Find patterns across my recent captures",
-  "Help me write a hypothesis for my latest experiment",
-  "What's the biggest risk in my current pipeline?",
-  "Summarize my innovation progress this quarter",
-  "Which ideas from my captures could become projects?",
-  "Am I making progress toward my mission?",
+  // Strategy & Personal Intelligence
+  "Analyze my lab activity and recommend my highest-impact priorities today.",
+  "Evaluate my progress toward my long-term mission and identify what needs to change.",
+
+  // Innovation & Discovery
+  "Discover hidden patterns and connections across my recent captures.",
+  "Identify promising ideas in my knowledge base that could become real products.",
+  "Identify emerging technologies and unexplored opportunities worth investigating.",
+
+  // Experiments & Research
+  "Help me formulate a testable hypothesis for my latest experiment.",
+  "Evaluate my experiment results and recommend the next steps.",
+
+  // Engineering & Execution
+  "Review my architecture and identify technical weaknesses or improvement opportunities.",
+  "Identify projects that are stalled, neglected, or at risk.",
+  "Convert my highest-priority idea into an actionable execution roadmap.",
+
+  // Business & Venture Intelligence
+  "Evaluate my business ideas for market potential, scalability and profitability.",
+  "Conduct a competitive analysis of my target market.",
+  "Identify potential revenue models for my current product ideas.",
+  "Build a go-to-market strategy for my latest product.",
+  "Estimate the TAM, SAM and SOM for my product.",
+  "Think like a venture capitalist. Would you invest in this startup? Why or why not?",
+
+  // Risk & Performance
+  "Analyze my current pipeline and identify the biggest risks and bottlenecks.",
+  "Summarize my innovation and business progress this quarter.",
 ];
